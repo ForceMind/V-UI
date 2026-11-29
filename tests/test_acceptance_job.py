@@ -23,7 +23,7 @@ SUCCESS = b'test_actual_offline_installer_permissions_socket_and_autostart (test
 
 
 class RecipeTests(unittest.TestCase):
-    def test_legacy_matrices_preserved_and_28_includes_exact_public27(self):
+    def test_legacy_matrices_preserved_and_29_includes_exact_public28(self):
         current = job.matrix_for_version('0.4.22')['include']
         self.assertEqual([row['version'] for row in current], ['0.4.14', '0.4.15', '0.4.16', '0.4.17', '0.4.19', '0.4.20', '0.4.21'])
         future = job.matrix_for_version('0.4.23')['include']
@@ -50,7 +50,11 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(candidate[:-1], latest)
         self.assertEqual(candidate[-1], {'version': '0.4.27',
             'source': 'bdf5fbac4475424562c4733b1816093857f62f55', 'path': '.published-v0427', 'netlink': True})
-        for row in candidate:
+        next_release = job.matrix_for_version('0.4.29')['include']
+        self.assertEqual(next_release[:-1], candidate)
+        self.assertEqual(next_release[-1], {'version': '0.4.28',
+            'source': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd', 'path': '.published-v0428', 'netlink': True})
+        for row in next_release:
             self.assertEqual(row['source'], core.BASELINES[row['version']])
             self.assertIs(type(row['netlink']), bool)
         for value in ('0.4.21', '00.4.22', 'v0.4.22', '0.4.22-rc1', True):
@@ -241,7 +245,8 @@ class JobTests(unittest.TestCase):
                  ('0.4.25', '0.4.24', b'VUI_24_TO_25_UPGRADE_ACCEPTANCE:'),
                  ('0.4.26', '0.4.25', b'VUI_25_TO_26_UPGRADE_ACCEPTANCE:'),
                  ('0.4.27', '0.4.26', b'VUI_26_TO_27_UPGRADE_ACCEPTANCE:'),
-                 ('0.4.28', '0.4.27', b'VUI_27_TO_28_UPGRADE_ACCEPTANCE:')]
+                 ('0.4.28', '0.4.27', b'VUI_27_TO_28_UPGRADE_ACCEPTANCE:'),
+                 ('0.4.29', '0.4.28', b'VUI_28_TO_29_UPGRADE_ACCEPTANCE:')]
         for candidate, old, marker in pairs:
             identity = {**self.identity, 'version': candidate, 'release_id': candidate + '-' + SHA[:12]}
             context = job._log_context(identity, 'upgrade-' + old, ACTIONS)

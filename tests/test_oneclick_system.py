@@ -536,7 +536,7 @@ class OneClickSystemTests(unittest.TestCase):
                 session.send('0\n');session.finish()
             context=ssl.create_default_context(cafile=ca)
             cookie=''
-            def api(path,body=None,*,method=None,extra_headers=(),timeout=5,readiness=False):
+            def api(path,body=None,*,method=None,extra_headers=(),timeout=5,readiness=False,use_cookie=True):
                 nonlocal cookie
                 deadline=time.monotonic()+timeout
                 def budget():
@@ -551,14 +551,14 @@ class OneClickSystemTests(unittest.TestCase):
                             'Host: '+domain+':'+str(port),'Origin: '+origin,'X-VUI-Request: 1',
                             'Content-Type: application/json','Content-Length: '+str(len(data))]
                         headers.extend(extra_headers)
-                        if cookie:headers.append('Cookie: '+cookie)
+                        if use_cookie and cookie:headers.append('Cookie: '+cookie)
                         if readiness:tls.settimeout(budget())
                         tls.sendall(('\r\n'.join(headers)+'\r\n\r\n').encode()+data)
                         if readiness:tls.settimeout(budget())
                         response=http.client.HTTPResponse(tls);response.begin()
                         if readiness:tls.settimeout(budget())
                         raw=response.read()
-                        if response.getheader('Set-Cookie'):
+                        if use_cookie and response.getheader('Set-Cookie'):
                             c=SimpleCookie();c.load(response.getheader('Set-Cookie'));cookie='; '.join(k+'='+v.value for k,v in c.items())
                         return response.status,raw
             def readiness_diagnostics():
@@ -779,6 +779,7 @@ class OneClickSystemTests(unittest.TestCase):
                 self.assertEqual(api('/api/auth/login',{'username':admin_username,'password':password})[0],200)
                 self.assertEqual(api('/api/auth/me')[0],200)
                 global_menu_check(self,{**os.environ,'PYTHONDONTWRITEBYTECODE':'1'},exercise_start_stop=True)
+                published_upgrade.verify_maintenance_fixture(api, private_values)
             if gate:
                 def login_again():
                     self.assertEqual(api('/api/auth/login', {'username': admin_username, 'password': password})[0], 200)

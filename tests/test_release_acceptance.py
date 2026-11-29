@@ -503,15 +503,16 @@ class ReceiptTests(unittest.TestCase):
             '0.4.24': '8b8d7cf82e55609a205455b351f659eb9de91974',
             '0.4.25': '32a03a5b6719400f21a07a75d04d278b76e0df09',
             '0.4.26': '71f0e1689cd356f22e12553f74a9ec4fd8bba388',
-            '0.4.27': 'bdf5fbac4475424562c4733b1816093857f62f55'})
+            '0.4.27': 'bdf5fbac4475424562c4733b1816093857f62f55',
+            '0.4.28': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd'})
         for version, source in acceptance.BASELINES.items():
             role = 'upgrade-' + version
-            candidate = {'0.4.22':'0.4.23','0.4.23':'0.4.24','0.4.24':'0.4.25','0.4.25':'0.4.26','0.4.26':'0.4.27','0.4.27':'0.4.28'}.get(version, VERSION)
+            candidate = {'0.4.22':'0.4.23','0.4.23':'0.4.24','0.4.24':'0.4.25','0.4.25':'0.4.26','0.4.26':'0.4.27','0.4.27':'0.4.28','0.4.28':'0.4.29'}.get(version, VERSION)
             identity = {**self.identity, 'version': candidate, 'release_id': candidate + '-' + SHA[:12]}
             result = self.create(role=role, identity=identity)
             self.assertEqual((result['old_version'], result['old_source_sha']), (version, source))
             acceptance.validate_receipt(result, **{**self.expected, 'role': role, 'candidate_version': candidate})
-            with self.assertRaises(acceptance.ReleaseAcceptanceError): self.create(role=role, old_source_sha='f' * 40)
+            with self.assertRaises(acceptance.ReleaseAcceptanceError): self.create(role=role, identity=identity, old_source_sha='f' * 40)
 
     def test_role_scope_cannot_substitute_producer_inspection_for_consumer_anchor(self):
         for role in acceptance.ROLES:
