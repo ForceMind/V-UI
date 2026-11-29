@@ -118,7 +118,7 @@
             if (!rows.length) text(box, '暂无维护授权。');
             rows.forEach(row => {
                 const entry = record(box);
-                text(entry, '授权 ' + row.id + ' · ' + (row.revoked ? '已撤销' : row.expired ? '已到期' : row.redeemed ? '已兑换' : '待兑换'));
+                text(entry, '授权 ' + row.id + ' · ' + (row.revoked ? '已撤销' : row.expired ? '已到期' : row.redeemed ? '已使用' : '未使用'));
                 text(entry, (row.scopes || []).map(scope => names[scope] || '未知权限').join('、'));
                 text(entry, '截止时间：' + time(row.expires_at));
                 const button = document.createElement('button'); button.type = 'button'; button.textContent = '立即撤销'; button.disabled = row.revoked || row.expired;
@@ -612,7 +612,7 @@
                 if (typeof token !== 'string' || !/^vui_ms_[A-Za-z0-9_-]{43}$/.test(token) || !Array.isArray(scopes)) { end(); notice('维护授权响应无效，请重新获取授权。'); return; }
                 el('maintenance-remote').hidden = false;
                 el('maintenance-session').textContent = '截止：' + time(result.expires_at) + ' · 权限：' + scopes.map(scope => names[scope] || '未知权限').join('、');
-                notice('已建立临时维护会话，原一次性链接已失效。');
+                notice('已建立维护会话。');
             } else {
                 await request('auth/me'); admin = true; el('maintenance-admin').hidden = false; await grants(); notice('已验证管理员身份。默认只读，请按需选择维护权限。');
             }

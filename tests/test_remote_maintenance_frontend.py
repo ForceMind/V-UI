@@ -22,6 +22,8 @@ class RemoteMaintenanceFrontendTests(unittest.TestCase):
         self.assertIn('<option value="1800">30 分钟</option>', html)
         self.assertIn('<option value="15552000">180 天</option>', html)
         self.assertNotIn('value="15552000" selected', html)
+        self.assertIn('180 天面板维护链接可反复打开', html)
+        self.assertIn('短期链接及含代理核心权限的链接只能兑换一次', html)
         script = (ROOT/'web/js/maintenance.js').read_text()
         for forbidden in ('localStorage','sessionStorage','console.log','innerHTML','eval('):
             self.assertNotIn(forbidden,script)

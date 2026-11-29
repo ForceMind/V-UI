@@ -1,4 +1,4 @@
-"""Expiring, one-use maintenance grants. Stored authority is hash-only."""
+"""Expiring maintenance grants and sessions. Stored authority is hash-only."""
 from __future__ import annotations
 
 import hashlib
@@ -176,17 +176,24 @@ def exchange(token, address):
     take_exchange_budget(address)
     if type(token) is not str or not TOKEN.fullmatch(token) or not token.startswith('vui_mg_'):
         raise HTTPException(401, INVALID)
-    now = int(time.time())
     with database.SessionLocal() as db:
-        # Serializes concurrent exchanges, including workers in other processes.
+        # Serialize exchanges and revocation across workers.
         db.execute(text('BEGIN IMMEDIATE'))
         grant = db.query(MaintenanceGrant).filter_by(token_hash=digest(token)).first()
-        if (grant is None or grant.revoked or grant.redeemed_at is not None
-                or type(grant.expires_at) is not int or grant.expires_at <= now
-                or not _owner(db, grant) or not _scopes(grant)):
+        now = int(time.time())
+        if (grant is None or grant.revoked or type(grant.expires_at) is not int
+                or grant.expires_at <= now or not _owner(db, grant)):
+            raise HTTPException(401, INVALID)
+        scopes = _scopes(grant)
+        if not scopes:
+            raise HTTPException(401, INVALID)
+        reusable = (type(grant.created_at) is int and grant.expires_at - grant.created_at == MAX_SECONDS
+                    and 'core_read' not in scopes)
+        if grant.redeemed_at is not None and not reusable:
             raise HTTPException(401, INVALID)
         session = 'vui_ms_' + secrets.token_urlsafe(32)
-        grant.redeemed_at = now
+        if grant.redeemed_at is None:
+            grant.redeemed_at = now
         db.add(MaintenanceSession(token_hash=digest(session), grant_id=grant.id,
                                   expires_at=grant.expires_at))
         result = _view(grant)

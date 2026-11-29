@@ -73,6 +73,7 @@ async function admin() {
         assert.equal(h.requests.at(-1).options.headers.Authorization,'Bearer '+session);
         await h.reply([]);
         assert.equal(h.el('maintenance-admin').hidden,true);
+        assert.equal(h.el('maintenance-notice').textContent,'已建立维护会话。');
         assert.equal(h.el('maintenance-actions').buttons.find(b=>b.dataset.task==='upgrade').disabled,true);
         assert(!h.el('maintenance-session').textContent.includes(session));
         h.el('maintenance-refresh-tasks').fire();await flush();

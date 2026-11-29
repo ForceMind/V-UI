@@ -10,7 +10,7 @@ from unittest.mock import Mock, call, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.models import database
@@ -104,27 +104,105 @@ class MaintenanceAuthorizationTests(unittest.TestCase):
         self.assertNotIn(token, replay.text)
         self.assertIn('no-store', replay.headers['cache-control'])
 
-    def test_180_days_api_exchange_keeps_original_deadline(self):
+    def test_180_day_link_reopens_in_new_client_until_original_deadline(self):
         start = int(time.time())
         duration = 180 * 24 * 60 * 60
-        self.assertEqual(maintenance.MAX_SECONDS, duration)
-        with patch.object(maintenance.time, 'time', return_value=start):
+        with patch.object(maintenance, 'time') as clock:
+            clock.time.return_value = start
             response = self.client.post('/api/maintenance/grants', json={'expires_seconds': duration}, headers=BROWSER)
-        self.assertEqual(response.status_code, 201, response.text)
-        record = response.json()
-        self.assertEqual(record['expires_at'], start + duration)
-        self.assertEqual(record['scopes'], ['diagnose'])
-        token = record['link'].split('#grant=')[1]
-        with patch.object(maintenance.time, 'time', return_value=start + 179 * 86400):
-            exchanged = maintenance.exchange(token, 'long-duration-client')
-            self.assertEqual(exchanged['expires_at'], record['expires_at'])
-            session = exchanged['token']
-            self.assertEqual(maintenance.authenticate(session)['scopes'], ['diagnose'])
-            with self.assertRaises(HTTPException):maintenance.exchange(token, 'long-duration-client')
-        with patch.object(maintenance.time, 'time', return_value=start + duration - 1):
-            self.assertEqual(maintenance.authenticate(session)['expires_at'], record['expires_at'])
-        with patch.object(maintenance.time, 'time', return_value=start + duration):
-            self.assertIsNone(maintenance.authenticate(session))
+            self.assertEqual(response.status_code, 201, response.text)
+            record = response.json()
+            deadline = start + duration
+            self.assertEqual(record['expires_at'], deadline)
+            payload = {'grant': record['link'].split('#grant=')[1]}
+
+            first_client = TestClient(main.app, base_url=ORIGIN)
+            self.addCleanup(first_client.close)
+            first = first_client.post('/api/maintenance/exchange', json=payload, headers=BROWSER)
+            self.assertEqual(first.status_code, 200, first.text)
+            first_client.close()
+
+            clock.time.return_value = deadline - 1
+            second_client = TestClient(main.app, base_url=ORIGIN)
+            self.addCleanup(second_client.close)
+            second = second_client.post('/api/maintenance/exchange', json=payload, headers=BROWSER)
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertNotEqual(first.json()['token'], second.json()['token'])
+            headers = []
+            for result in (first, second):
+                self.assertNotIn('set-cookie', result.headers)
+                self.assertEqual(result.json()['expires_at'], deadline)
+                self.assertEqual(result.json()['scopes'], ['diagnose'])
+                bearer = {**BROWSER, 'Authorization': 'Bearer ' + result.json()['token']}
+                headers.append(bearer)
+                session = second_client.get('/api/maintenance/session', headers=bearer)
+                self.assertEqual(session.status_code, 200)
+                self.assertEqual(session.json()['expires_at'], deadline)
+                self.assertEqual(second_client.post('/api/maintenance/grants', headers=bearer, json={}).status_code, 403)
+
+            with database.SessionLocal() as db:
+                grant = db.get(maintenance.MaintenanceGrant, record['id'])
+                self.assertEqual(grant.redeemed_at, start)
+                self.assertEqual(grant.token_hash, maintenance.digest(payload['grant']))
+                self.assertEqual(
+                    {row.token_hash for row in db.query(maintenance.MaintenanceSession).filter_by(grant_id=grant.id)},
+                    {maintenance.digest(result.json()['token']) for result in (first, second)},
+                )
+
+            clock.time.return_value = deadline
+            self.assertEqual(second_client.post('/api/maintenance/exchange', json=payload, headers=BROWSER).status_code, 401)
+            for bearer in headers:
+                self.assertEqual(second_client.get('/api/maintenance/session', headers=bearer).status_code, 401)
+
+    def test_revoke_180_day_link_and_every_issued_session(self):
+        record, grant = self.issue(seconds=maintenance.MAX_SECONDS)
+        remote = TestClient(main.app, base_url=ORIGIN)
+        self.addCleanup(remote.close)
+        payload = {'grant': grant}
+        sessions = []
+        for _ in range(2):
+            result = remote.post('/api/maintenance/exchange', json=payload, headers=BROWSER)
+            self.assertEqual(result.status_code, 200, result.text)
+            headers = {**BROWSER, 'Authorization': 'Bearer ' + result.json()['token']}
+            sessions.append(headers)
+            self.assertEqual(remote.get('/api/maintenance/session', headers=headers).status_code, 200)
+
+        revoked = self.client.delete(f"/api/maintenance/grants/{record['id']}", headers=BROWSER)
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertTrue(revoked.json()['revoked'])
+        self.assertEqual(remote.post('/api/maintenance/exchange', json=payload, headers=BROWSER).status_code, 401)
+        for headers in sessions:
+            self.assertEqual(remote.get('/api/maintenance/session', headers=headers).status_code, 401)
+        with database.SessionLocal() as db:
+            self.assertFalse(db.query(maintenance.MaintenanceSession).filter_by(grant_id=record['id']).count())
+
+    def test_180_day_grant_with_core_scope_still_exchanges_once(self):
+        _, grant = self.issue(['diagnose', 'core_read'], seconds=maintenance.MAX_SECONDS)
+        maintenance.exchange(grant, 'core-grant-client')
+        with self.assertRaises(HTTPException) as replay:
+            maintenance.exchange(grant, 'core-grant-client')
+        self.assertEqual(replay.exception.status_code, 401)
+
+    def test_waiting_for_exchange_lock_cannot_extend_grant(self):
+        record, grant = self.issue(seconds=maintenance.MAX_SECONDS)
+        deadline = record['expires_at']
+        with patch.object(maintenance, 'take_exchange_budget'), patch.object(maintenance, 'time') as clock:
+            clock.time.return_value = deadline - 1
+
+            def acquired_lock(_conn, _cursor, statement, *_args):
+                if statement == 'BEGIN IMMEDIATE':
+                    clock.time.return_value = deadline
+
+            event.listen(database.engine, 'after_cursor_execute', acquired_lock)
+            try:
+                with self.assertRaises(HTTPException) as expired:
+                    maintenance.exchange(grant, 'waiting-client')
+                self.assertEqual(expired.exception.status_code, 401)
+            finally:
+                event.remove(database.engine, 'after_cursor_execute', acquired_lock)
+        with database.SessionLocal() as db:
+            self.assertIsNone(db.get(maintenance.MaintenanceGrant, record['id']).redeemed_at)
+            self.assertFalse(db.query(maintenance.MaintenanceSession).count())
 
     def test_api_rejects_over_max_and_noninteger_lifetimes(self):
         for seconds in (15552001, 59, True, '15552000', 15552000.0):

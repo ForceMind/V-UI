@@ -1452,6 +1452,7 @@ def _create_core_grant(account, arguments, ordinary_scopes, root_scopes, seconds
 
 def terminal_grants():
     print('临时授权: 1 创建  2 列举  3 撤销  4 核心维护授权  0 返回。链接仅本次显示，请妥善保存。')
+    print('180 天面板维护链接可反复打开。短期链接及含代理核心权限的链接只能兑换一次。')
     choice = read_input('请选择授权操作: ', 2)
     if choice in (None, '', '0'):
         return

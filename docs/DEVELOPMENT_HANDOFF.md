@@ -23,6 +23,8 @@
 
 节点、ToClash、订阅、升级、备份与维护授权继续复用现有模块，精确范围见[兼容矩阵](COMPATIBILITY.md)。
 
+开发分支的 180 天面板维护链接可跨会话复用。原截止时间和撤销同时约束全部会话，短期及含代理核心权限的链接沿用单次兑换。见[验收记录](REMOTE_MAINTENANCE_PROGRESS.md#180-天面板维护链接复用)。
+
 W0–W4 的[源码交接点与逐项验证](../ROADMAP.md#w0w4-正式面板与安装增量)集中记录在路线图。准确开发源码 `2c70c3d9de6dbf265e8e383f6d0c93445a4788da`的安装首轮 14 项通过，四目标同源制品已回读。W1 完整环境诊断和 W2 整机 DNS 签发仍需各自证据。v0.4.28 已验收从公开 v0.4.27 的保数据升级。
 
 接手 P6 先读 [Tailscale 私有管理设计](TAILSCALE_PRIVATE_MANAGEMENT_DESIGN.md)与共存矩阵。P7 先读[独立部署契约](DEPLOYMENT_TARGETS_CONTRACT.md)。两项均须按指定隔离环境取证。

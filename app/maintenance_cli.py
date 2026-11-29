@@ -1,7 +1,7 @@
 """Local grant issuance, invoked by the fixed root wrapper as the service user.
 
-This module has no HTTP endpoint. Its stdout contains the one-time grant link
-only for an explicit create command; never log stdout or retain shell history.
+This module has no HTTP endpoint. Its stdout shows the grant link only on
+explicit creation; never log stdout or retain shell history.
 """
 from __future__ import annotations
 

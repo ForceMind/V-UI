@@ -20,10 +20,10 @@
 <label class="check"><input type="checkbox" value="core_read">查看代理核心信息（选择及官方候选，不含更新或回退）</label>
 <label class="check"><input type="checkbox" value="destructive">允许删除节点、撤销订阅及受支持的备份恢复</label>
 </fieldset><label for="maintenance-duration">授权有效期</label><select id="maintenance-duration"><option value="1800">30 分钟</option><option value="3600">1 小时</option><option value="7200">2 小时</option><option value="15552000">180 天</option></select>
-<p class="hint">180天属于长期授权：持有兑换后会话凭据者可按所选权限持续操作，管理员可随时撤销。默认仍为30分钟，不自动续期或延长已有授权。</p>
+<p class="hint">180 天面板维护链接可反复打开。短期链接及含代理核心权限的链接只能兑换一次。</p>
 <p class="hint">默认只读。配置节点中转还需勾选“配置上游与中转出口”。权限覆盖整台 V-UI，链接相当于本次临时管理凭据。</p>
-<button id="maintenance-create" type="submit">生成一次性维护链接</button></form>
-<section id="maintenance-issued" hidden><h3>仅本次展示，请妥善交付</h3><label for="maintenance-link">一次性维护链接</label><textarea id="maintenance-link" rows="3" readonly autocomplete="off" spellcheck="false"></textarea><div class="actions"><button id="maintenance-copy" type="button">复制链接</button><button id="maintenance-clear" type="button">清除显示</button></div><p class="hint">首次兑换后原链接失效。清除显示不会撤销授权；需终止维护请在下面撤销。</p></section>
+<button id="maintenance-create" type="submit">生成维护链接</button></form>
+<section id="maintenance-issued" hidden><h3>仅本次展示，请妥善交付</h3><label for="maintenance-link">维护链接</label><textarea id="maintenance-link" rows="3" readonly autocomplete="off" spellcheck="false"></textarea><div class="actions"><button id="maintenance-copy" type="button">复制链接</button><button id="maintenance-clear" type="button">清除显示</button></div><p class="hint">关闭后不会再显示链接。要让链接和已有会话失效，请在下方撤销授权。</p></section>
 <h2>已有授权</h2><button id="maintenance-refresh-grants" type="button">刷新授权</button><div id="maintenance-grants" aria-live="polite"></div></section>
 <section id="maintenance-remote" hidden><h2>临时维护会话</h2><p id="maintenance-session"></p><p>维护者可通过授权 API 管理节点、分享与中转；权限以本次选择为准，不获得管理员密码或任意系统命令权限。</p><button id="maintenance-end" type="button">清除本页维护会话</button><p class="hint">清除仅结束本页使用，立即撤销整个授权请让管理员在授权列表操作。</p></section>
 <section id="maintenance-operations" data-simple-operations="delegated" class="ops-inline" hidden></section>
