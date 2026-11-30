@@ -10,7 +10,7 @@
 bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh)
 ```
 
-默认一键安装直接完成，使用 SQLite。需要附加功能时，可在命令后加 `--ssl example.org`、`--postgres`、`--fail2ban` 或 `--port 2053`，也可在安装后打开中文运维菜单。证书的 HTTP 验证需要服务器的 80 端口可达，域名需正确解析到本机。Cloudflare DNS 验证可从 `x-ui` 证书菜单发起。
+空白机默认直接安装，使用 SQLite。需要附加功能时，可在新装命令后加 `--ssl example.org`、`--postgres`、`--fail2ban` 或 `--port 2053`，也可在安装后打开中文运维菜单。证书的 HTTP 验证需要服务器的 80 端口可达，域名需正确解析到本机。Cloudflare DNS 验证可从 `x-ui` 证书菜单发起。
 
 默认新装监听所有 IPv4 网卡的 `2053` 端口。安装器显示随机账号、密码，以及根据检测到的公网 IPv4 和实际端口、路径生成的管理地址。若自动检测失败，使用云控制台显示的公网 IP 和终端给出的端口与路径。直连需要主机端口与云安全组允许访问。HTTP 登录为明文，可使用 `--ssl` 或从运维菜单配置 HTTPS。
 
@@ -20,10 +20,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ## 从已有的原版 3X-UI 迁移
 
-原版 `v3.11.0` 和 `v2.9.2` 都可以用下面一条命令迁移到中文版。适用条件是官方脚本安装、Linux x86_64、systemd、以 root 运行的服务和 SQLite 数据库。在原服务器的 Bash 中执行，保留现有安装和数据目录。
+原版 `v3.11.0` 和 `v2.9.2` 使用与新装相同的一键命令，安装包自动识别并迁移。适用条件是官方脚本安装、Linux x86_64、systemd、以 root 运行的服务和 SQLite 数据库。在原服务器的 Bash 中执行，保留现有安装和数据目录。也可以显式指定 `--migrate`。
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh) --migrate
+bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh)
 ```
 
 预检读取当前服务、程序版本和实际数据库位置。通过后会短暂停服，备份原程序、管理脚本、服务配置和 SQLite 数据（含仍存在的 WAL），沿用原账号、面板端口、登录路径、证书、节点和自定义核心文件。迁移结束会打印备份目录。启动检查失败时，脚本会尝试恢复备份并报告恢复结果。原本停止的服务会保持停止。
@@ -110,6 +110,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 本轮将菜单对齐修复和已验收的安装自动识别打入同一个 amd64 安装包。发布前验证空白机、新装证书、两个原版迁移和故障回退，以及已有原生和接管版 `zh.7` 通过实际在线更新入口升级。验收通过后创建独立的 GitHub Release，匿名回读并校验分支归档与 Release 资产，再把稳定清单切换到同一个包。默认分支 V-UI 的最新 Release 沿用原版本。
 
 首轮两个 `zh.7` 的原更新命令都已实际安装候选。复验使用伪终端读取交互菜单，并直接核对原生升级结束时已由安装器启动的服务，避免测试在短时间内额外重启触发 systemd 启动频率限制。首轮的发布作业未运行。[首轮验收](https://github.com/ForceMind/V-UI/actions/runs/46352040189)
+
+`zh.8` 源码提交 `f660c717318bcbf4b2acb4550fa104acb1e67f84` 通过九项 Linux 安装和更新用例，并发布独立 GitHub Release。归档校验通过后，稳定清单切到 `zh.8`，V-UI 主线仍为独立发布渠道。[复验和发布](https://github.com/ForceMind/V-UI/actions/runs/46352517411) · [zh.8 发布记录](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.8)
+
+### 证书绑定修复 zh.9
+
+原中文运维脚本的面板安装函数曾命名为 `install`，证书权限助手调用同名系统工具时会误进在线安装器。修复将面板安装入口改为独立函数名并保持两个原安装入口。发布门禁新增实际伪终端绑定自定义证书和托管域名证书，检查安装器调用、私钥权限、路径、HTTPS 和续期钩子。原生和接管两类已安装 `zh.8` 均需实际更新到 `zh.9`。只有整套验收和两份公开归档校验均通过才切换稳定入口。
 
 ### 流量统计优化候选
 

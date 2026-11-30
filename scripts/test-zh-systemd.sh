@@ -14,14 +14,14 @@ umask 077
 
 fail() { printf '测试失败：%s\n' "$1" >&2; exit 1; }
 pass() { printf '通过：%s\n' "$1"; }
-(( $# >= 3 && $# <= 5 )) || fail '用法：test-zh-systemd.sh 模式 中文完整包 官方完整包 [原版版本] [用于更新测试的 zh.7 包]'
+(( $# >= 3 && $# <= 5 )) || fail '用法：test-zh-systemd.sh 模式 中文完整包 官方完整包 [原版版本] [用于更新测试的上一正式版]'
 mode=$1
 official_version=${4:-3.11.0}
 prior_archive=${5:-}
 case $official_version in 3.11.0|2.9.2) ;; *) fail '官方版本必须是 3.11.0 或 2.9.2（不带 v）。' ;; esac
-case $mode in fresh|fresh-tls|fresh-tls-fallback|migrate|rollback) ;; *) fail '无效测试模式。' ;; esac
+case $mode in fresh|fresh-tls|fresh-tls-fallback|fresh-bind|migrate|rollback) ;; *) fail '无效测试模式。' ;; esac
 [[ $mode != fresh* || $official_version == 3.11.0 ]] || fail '新装模式固定使用 v3.11.0 官方包。'
-[[ -z $prior_archive || ( $official_version == 3.11.0 && ( $mode == fresh || $mode == migrate ) ) ]] || fail '更新测试使用新装或接管后的 zh.7。'
+[[ -z $prior_archive || ( $official_version == 3.11.0 && ( $mode == fresh || $mode == migrate ) ) ]] || fail '更新测试使用新装或接管后的上一正式版。'
 [[ ${XUI_CI_SYSTEMD_TEST:-} == DISPOSABLE_GITHUB_RUNNER ]] || fail '缺少一次性 runner 的明确执行确认。'
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || fail '只允许 root 在 GitHub-hosted Actions 中执行。'
 [[ ${RUNNER_OS:-} == Linux && ${ImageOS:-} == ubuntu* && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ ]] || fail '只允许 GitHub Ubuntu runner。'
@@ -217,10 +217,10 @@ version=$(<"$package/VERSION")
 [[ $version =~ ^v3\.11\.0-zh\.[1-9][0-9]*$ ]] || fail '中文包版本标记不符合目标版系。'
 prior_package=
 if [[ -n $prior_archive ]]; then
-    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == d7665da30b50f338057e49c1c2488d185ac2beeb024e0bcd18182ee12c2b22b6 ]] || fail '已发布的 zh.7 摘要不符。'
-    private '解压已发布的 zh.7' python3 "$work/extract.py" "$prior_archive" "$work/prior"
+    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == 224d9e2418f92102950233fadadfdb946ecf746b9e301970ce54b16b917528f8 ]] || fail '已发布的 zh.8 摘要不符。'
+    private '解压已发布的 zh.8' python3 "$work/extract.py" "$prior_archive" "$work/prior"
     prior_package="$work/prior/3x-ui-zh-lite"
-    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.7 && $version == v3.11.0-zh.8 ]] || fail '更新测试的起点或目标版本不符。'
+    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.8 && $version == v3.11.0-zh.9 ]] || fail '更新测试的起点或目标版本不符。'
 fi
 # 使用对应官方归档中的实际 unit；不自行拼造原版服务文件。
 official=$work/official/x-ui
@@ -583,6 +583,84 @@ private '生成临时证书请求' openssl req -newkey rsa:2048 -nodes -subj /CN
 printf 'subjectAltName=DNS:localhost,DNS:panel.example.invalid,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$work/leaf.ext"
 private '签发临时证书' openssl x509 -req -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -days 1 -extfile "$work/leaf.ext" -out /etc/x-ui-ci-fixture/fullchain.pem
 
+if [[ $mode == fresh-bind ]]; then
+    service_created=1
+    private '为绑定证书准备已安装面板' timeout 120s bash "$package/install.sh"
+    settings=$(runuser -u x-ui-zh -- env XUI_DB_FOLDER=/etc/x-ui XUI_LOG_FOLDER=/var/log/x-ui /usr/local/x-ui/x-ui setting -show true)
+    panel_path=$(awk -F ': ' '$1 == "webBasePath" {print $2}' <<<"$settings")
+    [[ -n $panel_path && ! -e /etc/x-ui-managed-certs ]] || fail '绑定前面板路径或证书目录状态不符。'
+    chgrp x-ui-zh /etc/x-ui-ci-fixture /etc/x-ui-ci-fixture/*.pem
+    chmod 0640 /etc/x-ui-ci-fixture/*.pem
+
+    export CI_CERT_INSTALL_CALLED="$work/不应调用面板安装"
+    cat >/usr/local/x-ui/install-online.sh <<'SH'
+#!/usr/bin/env bash
+touch "$CI_CERT_INSTALL_CALLED"
+exit 73
+SH
+    chmod 0755 /usr/local/x-ui/install-online.sh
+    domain=panel.example.invalid
+    verify_bound_tls() {
+        local cert=$1 key=$2 persisted expected presented
+        persisted=$(runuser -u x-ui-zh -- env XUI_DB_FOLDER=/etc/x-ui XUI_LOG_FOLDER=/var/log/x-ui \
+            /usr/local/x-ui/x-ui setting -getCert true)
+        grep -Fqx "cert: $cert" <<<"$persisted" || return 1
+        grep -Fqx "key: $key" <<<"$persisted" || return 1
+        curl --noproxy '*' --fail --silent --max-time 8 --cacert "$work/ca.pem" \
+            --resolve "$domain:2053:127.0.0.1" "https://$domain:2053$panel_path" >/dev/null
+        expected=$(openssl x509 -in "$cert" -noout -sha256 -fingerprint)
+        presented=$(timeout 8s openssl s_client -connect 127.0.0.1:2053 -servername "$domain" \
+            -CAfile "$work/ca.pem" -verify_hostname "$domain" -verify_return_error </dev/null 2>/dev/null |
+            openssl x509 -noout -sha256 -fingerprint)
+        [[ $presented == "$expected" && ! -e $CI_CERT_INSTALL_CALLED ]]
+    }
+    private '菜单绑定自定义证书' bash -c \
+        'printf "20\n5\n2\n/etc/x-ui-ci-fixture/fullchain.pem\n/etc/x-ui-ci-fixture/privkey.pem\n\n0\n" |
+        timeout 35s script --quiet --return --command "exec /usr/local/bin/x-ui" /dev/null'
+    [[ $(stat -c '%U:%G %a' /etc/x-ui-managed-certs) == 'root:x-ui-zh 750' ]] || fail '证书目录未由系统 install 正确准备。'
+    private '验证自定义证书实际生效' verify_bound_tls /etc/x-ui-ci-fixture/fullchain.pem /etc/x-ui-ci-fixture/privkey.pem
+    pass '20 → 5 → 2 新建证书目录并使用自定义路径实际提供 HTTPS'
+
+    [[ ! -e /root/.acme.sh && ! -L /root/.acme.sh ]] || fail '测试机已有 ACME 配置。'
+    managed="/etc/x-ui-managed-certs/$domain"
+    install -d -m 0755 "$managed"
+    install -m 0644 /etc/x-ui-ci-fixture/fullchain.pem "$managed/fullchain.pem"
+    install -m 0644 /etc/x-ui-ci-fixture/privkey.pem "$managed/privkey.pem"
+    install -d -m 0700 /root/.acme.sh
+    export CI_CERT_HOOK="$work/续期钩子" CI_CERT_MANAGED="$managed"
+    cat >/root/.acme.sh/acme.sh <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+case $1 in
+    --list) printf 'Main_Domain\npanel.example.invalid\n' ;;
+    --installcert)
+        [[ $# == 10 && $2 == --force && $3 == -d && $4 == panel.example.invalid &&
+           $5 == --key-file && $6 == "$CI_CERT_MANAGED/privkey.pem" &&
+           $7 == --fullchain-file && $8 == "$CI_CERT_MANAGED/fullchain.pem" &&
+           $9 == --reloadcmd ]] || exit 1
+        printf '%s\n' "${10}" >"$CI_CERT_HOOK" ;;
+    *) exit 1 ;;
+esac
+SH
+    chmod 0700 /root/.acme.sh/acme.sh
+    private '菜单绑定已签发域名证书' bash -c \
+        'printf "20\n5\n1\npanel.example.invalid\n\n0\n" |
+        timeout 35s script --quiet --return --command "exec /usr/local/bin/x-ui" /dev/null'
+    [[ $(stat -c '%U:%G %a' "$managed/privkey.pem") == 'root:x-ui-zh 640' ]] || fail '托管私钥权限不符。'
+    runuser -u x-ui-zh -- test -r "$managed/privkey.pem" || fail '服务账号不能读取私钥。'
+    ! runuser -u nobody -- test -r "$managed/privkey.pem" || fail '未授权用户仍可读取私钥。'
+    private '验证托管域名证书实际生效' verify_bound_tls "$managed/fullchain.pem" "$managed/privkey.pem"
+    hook=$(<"$CI_CERT_HOOK")
+    [[ $hook == '/usr/local/bin/x-ui cert-permissions && x-ui restart' ]] || fail '注册的续期命令不符。'
+    private '模拟证书续期写入新证书' openssl x509 -req -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
+        -set_serial 7429 -days 1 -extfile "$work/leaf.ext" -out "$managed/fullchain.pem"
+    ! cmp -s "$managed/fullchain.pem" /etc/x-ui-ci-fixture/fullchain.pem || fail '续期证书与原证书相同。'
+    private '执行实际续期重启命令' bash -c "$hook"
+    private '验证续期后的新证书实际生效' verify_bound_tls "$managed/fullchain.pem" "$managed/privkey.pem"
+    pass '20 → 5 → 1 保留私钥权限，绑定域名证书并在续期钩子后实际提供新证书，全程未调用安装器'
+    exit 0
+fi
+
 if [[ $mode == fresh-tls* ]]; then
     [[ ! -e /root/.acme.sh && ! -L /root/.acme.sh ]] || fail '测试机已有 ACME 配置。'
     install -d -m 0700 /root/.acme.sh
@@ -725,8 +803,8 @@ original_cli_hash=$(sha256sum /usr/bin/x-ui 2>/dev/null | cut -d' ' -f1) || orig
 original_local_cli_hash=$(sha256sum /usr/local/bin/x-ui | cut -d' ' -f1)
 
 upgrade_through_installed_command() {
-    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.7 ]] || fail '更新前实际版本不是 zh.7。'
-    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.7 脚本。'
+    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.8 ]] || fail '更新前实际版本不是 zh.8。'
+    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.8 脚本。'
     local channel="$work/channel" revision digest
     revision=$(<"$package/SOURCE_COMMIT")
     [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail '更新包缺少有效的源码提交号。'
@@ -755,7 +833,7 @@ SH
     [[ $(<"$channel/requests") == $'manifest\narchive' ]] || fail '旧更新入口未读取候选稳定清单与固定归档。'
     [[ $(</usr/local/x-ui/.zh-lite-version) == "$version" ]] || fail '旧入口未更新实际程序版本。'
     cmp -s /usr/local/x-ui/x-ui "$package/x-ui/x-ui" || fail '旧入口未安装待发布程序。'
-    pass '使用已安装 zh.7 的 x-ui 更新入口发现并安装 zh.8，下载由隔离镜像提供'
+    pass '使用已安装 zh.8 的 x-ui 更新入口发现并安装 zh.9，下载由隔离镜像提供'
 }
 
 case $mode in
@@ -770,7 +848,7 @@ case $mode in
         ;;
     migrate)
         if [[ -n $prior_package ]]; then
-            private '先接管到已发布的 zh.7' bash "$prior_package/install.sh"
+            private '先接管到已发布的 zh.8' bash "$prior_package/install.sh"
             systemctl stop x-ui.service
             upgrade_through_installed_command
             [[ $(systemctl show x-ui.service --property=ActiveState --value) == inactive ]] || fail '已停止的接管服务更新后被启动。'

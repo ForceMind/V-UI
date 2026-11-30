@@ -1,18 +1,19 @@
-name: 验收并发布 3X-UI 中文版 zh.8
+name: 验收并发布 3X-UI 中文版 zh.9
 
 on:
   push:
     branches: [3x-ui-zh-lite]
     paths:
-      - '.github/workflows/zh8-release.yml'
+      - '.github/workflows/zh9-release.yml'
       - 'scripts/test-zh-systemd.sh'
+      - 'scripts/zh-ops.sh'
       - 'internal/config/version'
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-zh8
+  group: release-zh9
   cancel-in-progress: false
 
 jobs:
@@ -62,6 +63,8 @@ jobs:
             old: '2.9.2'
           - mode: fresh
             old: '3.11.0'
+          - mode: fresh-bind
+            old: '3.11.0'
           - mode: fresh-tls
             old: '3.11.0'
           - mode: fresh-tls-fallback
@@ -100,9 +103,9 @@ jobs:
           set -euo pipefail
           prior=
           if [[ $HAS_PRIOR == true ]]; then
-            prior="$RUNNER_TEMP/zh7.tar.gz"
+            prior="$RUNNER_TEMP/zh8.tar.gz"
             curl -fLsS --retry 3 --max-time 300 --output "$prior" \
-              'https://raw.githubusercontent.com/ForceMind/V-UI/c6def00b9f50f69691aafc81d9e5d9cae5ad69fa/packages/3x-ui-v3.11.0-zh.7-linux-amd64.tar.gz'
+              'https://raw.githubusercontent.com/ForceMind/V-UI/dcf4c461375d2a589a1097fc02d639dc083ed5bf/packages/3x-ui-v3.11.0-zh.8-linux-amd64.tar.gz'
           fi
           candidate="$RUNNER_TEMP/candidate/3x-ui-v$(cat internal/config/version)-linux-amd64.tar.gz"
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,RUNNER_TEMP,GITHUB_RUN_ID \
@@ -128,12 +131,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=v3.11.0-zh.8
+          version=v3.11.0-zh.9
           file=3x-ui-$version-linux-amd64.tar.gz
           archive="$RUNNER_TEMP/accepted/$file"
           raw=https://raw.githubusercontent.com/ForceMind/V-UI
           ref=refs/heads/3x-ui-zh-lite
-          baseline='v3.11.0-zh.6 3402a34a3c46d17b41520acc43877ee0160e8f9b9766eeba7dbdbddaf4f154eb c376cce0955fca2758a909472b8fca0be3c18786'
+          baseline='v3.11.0-zh.8 224d9e2418f92102950233fadadfdb946ecf746b9e301970ce54b16b917528f8 dcf4c461375d2a589a1097fc02d639dc083ed5bf'
           hash() { sha256sum "$1" | cut -d' ' -f1; }
           test "$(tar -xOzf "$archive" 3x-ui-zh-lite/SOURCE_COMMIT)" = "$GITHUB_SHA"
           test "$(tar -xOzf "$archive" 3x-ui-zh-lite/VERSION)" = "$version"
@@ -157,7 +160,7 @@ jobs:
             git add -f -- "packages/$file"
             git add -- "packages/$file.sha256"
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m '保存已验收的 zh.8 稳定安装包'
+              commit -m '保存已验收的 zh.9 稳定安装包'
             git push origin "HEAD:$ref"
           fi
           package_commit=$(git rev-parse HEAD)
@@ -174,15 +177,16 @@ jobs:
           else
             test "$tag_commit" = "$GITHUB_SHA"
           fi
-          cat >"$RUNNER_TEMP/zh8-notes.md" <<EOF
-          - 修正中文运维菜单的边框和编号列，保留 29 个菜单项。
+          cat >"$RUNNER_TEMP/zh9-notes.md" <<EOF
+          - 修复菜单绑定已有域名或自定义证书时误触发面板安装的问题，验证 HTTPS 与续期钩子。
+          - 保留已发布的菜单对齐和一键自动识别。
           - 统一一键入口。空白机直接新装，受支持的原版 3.11.0 和 2.9.2 可自动备份并保留配置迁移。
           - 已有中文版可执行 \`sudo x-ui 更新\`。安装包面向 Linux x86_64 和 systemd。
           - [同一个包的验收运行]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
           EOF
           if ! gh release view "$version" --json tagName >/dev/null 2>&1; then
             gh release create "$version" --verify-tag --latest=false --draft \
-              --title "3X-UI 中文版 $version" --notes-file "$RUNNER_TEMP/zh8-notes.md" \
+              --title "3X-UI 中文版 $version" --notes-file "$RUNNER_TEMP/zh9-notes.md" \
               "$archive" "$archive.sha256"
           fi
           test "$(gh release view "$version" --json tagName --jq .tagName)" = "$version"
@@ -204,7 +208,7 @@ jobs:
           git add -- packages/stable.txt
           git diff --cached --check
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m '将中文稳定一键安装切换到 zh.8'
+            commit -m '将中文稳定一键安装切换到 zh.9'
           git push origin "HEAD:$ref"
           stable_commit=$(git rev-parse HEAD)
           "${fetch[@]}" --output "$RUNNER_TEMP/public-stable.txt" "$raw/$stable_commit/packages/stable.txt"
