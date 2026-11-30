@@ -14,12 +14,14 @@ umask 077
 
 fail() { printf '测试失败：%s\n' "$1" >&2; exit 1; }
 pass() { printf '通过：%s\n' "$1"; }
-[[ $# == 3 || $# == 4 ]] || fail '用法：test-zh-systemd.sh fresh|fresh-tls|fresh-tls-fallback|migrate|rollback 中文完整包 官方完整包 [3.11.0|2.9.2]'
+(( $# >= 3 && $# <= 5 )) || fail '用法：test-zh-systemd.sh 模式 中文完整包 官方完整包 [原版版本] [用于更新测试的 zh.7 包]'
 mode=$1
 official_version=${4:-3.11.0}
+prior_archive=${5:-}
 case $official_version in 3.11.0|2.9.2) ;; *) fail '官方版本必须是 3.11.0 或 2.9.2（不带 v）。' ;; esac
 case $mode in fresh|fresh-tls|fresh-tls-fallback|migrate|rollback) ;; *) fail '无效测试模式。' ;; esac
 [[ $mode != fresh* || $official_version == 3.11.0 ]] || fail '新装模式固定使用 v3.11.0 官方包。'
+[[ -z $prior_archive || ( $official_version == 3.11.0 && ( $mode == fresh || $mode == migrate ) ) ]] || fail '更新测试使用新装或接管后的 zh.7。'
 [[ ${XUI_CI_SYSTEMD_TEST:-} == DISPOSABLE_GITHUB_RUNNER ]] || fail '缺少一次性 runner 的明确执行确认。'
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || fail '只允许 root 在 GitHub-hosted Actions 中执行。'
 [[ ${RUNNER_OS:-} == Linux && ${ImageOS:-} == ubuntu* && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ ]] || fail '只允许 GitHub Ubuntu runner。'
@@ -213,6 +215,13 @@ package=${packages[0]}
 private '校验中文包' bash -c 'cd -- "$1"; sha256sum --check --strict --quiet SHA256SUMS' _ "$package"
 version=$(<"$package/VERSION")
 [[ $version =~ ^v3\.11\.0-zh\.[1-9][0-9]*$ ]] || fail '中文包版本标记不符合目标版系。'
+prior_package=
+if [[ -n $prior_archive ]]; then
+    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == d7665da30b50f338057e49c1c2488d185ac2beeb024e0bcd18182ee12c2b22b6 ]] || fail '已发布的 zh.7 摘要不符。'
+    private '解压已发布的 zh.7' python3 "$work/extract.py" "$prior_archive" "$work/prior"
+    prior_package="$work/prior/3x-ui-zh-lite"
+    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.7 && $version == v3.11.0-zh.8 ]] || fail '更新测试的起点或目标版本不符。'
+fi
 # 使用对应官方归档中的实际 unit；不自行拼造原版服务文件。
 official=$work/official/x-ui
 official_unit=$official/x-ui.service.debian
@@ -632,7 +641,8 @@ SH
     chmod 0755 "$work/tools/curl"
     interface_ip=$(ip -o -4 addr show scope global | awk 'NR == 1 {sub(/\/.*/, "", $4); print $4}')
     [[ -n $interface_ip ]] || fail '测试机缺少非回环 IPv4。'
-    private '中文全新安装' env PATH="$work/tools:$PATH" XUI_CI_INSTALLER="$package/install.sh" timeout 120s \
+    fresh_package=${prior_package:-$package}
+    private '中文全新安装' env PATH="$work/tools:$PATH" XUI_CI_INSTALLER="$fresh_package/install.sh" timeout 120s \
         script --quiet --return --command 'test -t 0 && exec bash "$XUI_CI_INSTALLER"' /dev/null
     [[ -s /etc/x-ui/x-ui.db && ! -e /etc/default/x-ui && ! -e /etc/x-ui-managed-certs ]] || fail '默认新装未使用 SQLite，或触发了附加配置。'
     pass '交互终端直接完成默认安装，无需回答问题'
@@ -665,9 +675,14 @@ else
 fi
 
 private '写入环回与节点配置' python3 "$work/fixture.py" "$work" seed-static
-install -d -m 0750 /usr/local/x-ui/bin/ci-custom/nested
-printf 'CI custom binary resource\n' >/usr/local/x-ui/bin/ci-custom/nested/resource.txt
-chmod 0640 /usr/local/x-ui/bin/ci-custom/nested/resource.txt
+if [[ $mode == fresh && -n $prior_package ]]; then
+    printf 'CI custom geodata resource\n' >/usr/local/x-ui/bin/ci-preserved.dat
+    chmod 0644 /usr/local/x-ui/bin/ci-preserved.dat
+else
+    install -d -m 0750 /usr/local/x-ui/bin/ci-custom/nested
+    printf 'CI custom binary resource\n' >/usr/local/x-ui/bin/ci-custom/nested/resource.txt
+    chmod 0640 /usr/local/x-ui/bin/ci-custom/nested/resource.txt
+fi
 private '启用TLS探测' python3 "$work/fixture.py" "$work" tls
 systemctl start x-ui.service
 private '读取原版baseline并追加环回路由' python3 "$work/fixture.py" "$work" seed-template-api
@@ -709,14 +724,60 @@ original_service_group=$(systemctl show x-ui.service --property=Group --value)
 original_cli_hash=$(sha256sum /usr/bin/x-ui 2>/dev/null | cut -d' ' -f1) || original_cli_hash=
 original_local_cli_hash=$(sha256sum /usr/local/bin/x-ui | cut -d' ' -f1)
 
+upgrade_through_installed_command() {
+    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.7 ]] || fail '更新前实际版本不是 zh.7。'
+    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.7 脚本。'
+    local channel="$work/channel" revision digest
+    revision=$(<"$package/SOURCE_COMMIT")
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail '更新包缺少有效的源码提交号。'
+    digest=$(sha256sum "$zh_archive" | cut -d' ' -f1)
+    mkdir -p "$channel/tools"
+    printf '%s %s %s\n' "$version" "$digest" "$revision" >"$channel/stable.txt"
+    cat >"$channel/tools/curl" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+args=("$@")
+while (( $# > 1 )); do
+    if [[ $1 == --output ]]; then output=$2; shift 2; else shift; fi
+done
+case $1 in
+    https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/packages/stable.txt)
+        printf 'manifest\n' >>"$CI_ZH_CHANNEL/requests"; cp -- "$CI_ZH_CHANNEL/stable.txt" "$output" ;;
+    "$CI_ZH_ARCHIVE_URL")
+        printf 'archive\n' >>"$CI_ZH_CHANNEL/requests"; cp -- "$CI_ZH_ARCHIVE" "$output" ;;
+    *) exec /usr/bin/curl "${args[@]}" ;;
+esac
+SH
+    chmod 0755 "$channel/tools/curl"
+    private '旧版运维命令在线更新' env PATH="$channel/tools:$PATH" CI_ZH_CHANNEL="$channel" \
+        CI_ZH_ARCHIVE="$zh_archive" CI_ZH_ARCHIVE_URL="https://raw.githubusercontent.com/ForceMind/V-UI/$revision/packages/3x-ui-$version-linux-amd64.tar.gz" \
+        /usr/local/bin/x-ui 更新
+    [[ $(<"$channel/requests") == $'manifest\narchive' ]] || fail '旧更新入口未读取候选稳定清单与固定归档。'
+    [[ $(</usr/local/x-ui/.zh-lite-version) == "$version" ]] || fail '旧入口未更新实际程序版本。'
+    cmp -s /usr/local/x-ui/x-ui "$package/x-ui/x-ui" || fail '旧入口未安装待发布程序。'
+    pass '使用已安装 zh.7 的 x-ui 更新入口发现并安装 zh.8，下载由隔离镜像提供'
+}
+
 case $mode in
     fresh)
+        if [[ -n $prior_package ]]; then
+            upgrade_through_installed_command
+            systemctl is-active --quiet x-ui.service || fail '运行中的原生中文版更新后未恢复运行。'
+        fi
         systemctl restart x-ui.service
         private '重启后新装API' python3 "$work/fixture.py" "$work" probe after-api.json
         ;;
     migrate)
-        private '自动识别并接管官方原安装' bash "$package/install.sh"
-        grep -Fq '检测到已有 x-ui 服务' "$work/自动识别并接管官方原安装.log" || fail '默认入口未报告自动识别。'
+        if [[ -n $prior_package ]]; then
+            private '先接管到已发布的 zh.7' bash "$prior_package/install.sh"
+            systemctl stop x-ui.service
+            upgrade_through_installed_command
+            [[ $(systemctl show x-ui.service --property=ActiveState --value) == inactive ]] || fail '已停止的接管服务更新后被启动。'
+            systemctl start x-ui.service
+        else
+            private '自动识别并接管官方原安装' bash "$package/install.sh"
+            grep -Fq '检测到已有 x-ui 服务' "$work/自动识别并接管官方原安装.log" || fail '默认入口未报告自动识别。'
+        fi
         [[ $(sha256sum /usr/local/x-ui/x-ui | cut -d' ' -f1) == "$(sha256sum "$package/x-ui/x-ui" | cut -d' ' -f1)" ]] || fail '实际服务未使用待测中文程序。'
         [[ $(systemctl show x-ui.service --property=User --value) == "$original_service_user" && $(systemctl show x-ui.service --property=Group --value) == "$original_service_group" ]] || fail '接管改变了原服务身份。'
         [[ -f /usr/local/x-ui/.zh-lite-migration ]] || fail '缺少接管标记。'
@@ -794,5 +855,25 @@ systemctl is-active --quiet x-ui.service || fail '最终服务未运行。'
 pid=$(systemctl show x-ui.service --property=MainPID --value)
 [[ $pid =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/exe") == /usr/local/x-ui/x-ui ]] || fail '真实 systemd 主进程未使用目标程序。'
 pass '旧账号、端口路径、客户端及关系、流量计数、证书、资源与最终代理保真'
+if [[ $mode != rollback ]]; then
+    cmp -s /usr/local/x-ui/zh-ops.sh "$package/scripts/zh-ops.sh" || fail '真实安装的运维菜单脚本与候选包不一致。'
+    private '读取安装后的运维菜单' bash -c 'printf "0\n" | LC_ALL=C /usr/local/bin/x-ui'
+    python3 -I - "$work/读取安装后的运维菜单.log" <<'PY'
+import pathlib, re, sys, unicodedata
+output = pathlib.Path(sys.argv[1]).read_text()
+plain = re.sub(r'\x1b\[[0-9;]*m', '', output)
+frame = [line for line in plain.splitlines() if line.startswith(('|', '+'))]
+items = [re.match(r'\|  ( ?[0-9]+)\. ', line) for line in frame]
+if len(frame) != 38 or [int(item[1]) for item in items if item] != list(range(29)):
+    sys.exit('安装后的菜单行数或编号有误。')
+for line in frame:
+    width = sum(2 if unicodedata.east_asian_width(char) in ('W', 'F') else 1 for char in line)
+    if width != 50 or line[0] != line[-1]:
+        sys.exit('安装后的菜单边框未对齐。')
+if '\x1b[0;32m' not in output:
+    sys.exit('安装后的菜单缺少颜色。')
+PY
+    pass '从实际安装的 x-ui 读取 29 项中英文彩色菜单，边框均为 50 列'
+fi
 pass "$mode 模式的真实 systemd 集成测试"
 printf '验证范围：IPv4 本机 HTTPS、SQLite、真实 VLESS 环回代理；未验证外部节点连通性、PostgreSQL、公网证书或 IPv6。\n'
