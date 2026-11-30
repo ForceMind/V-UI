@@ -7,8 +7,17 @@ die() { printf '在线安装错误：%s\n' "$*" >&2; exit 1; }
 channel=stable
 mode=install
 verify_only=0
+app=/usr/local/x-ui
+version_file=$app/.zh-lite-version
+version_pattern='^v3\.11\.0-zh\.[1-9][0-9]{0,8}$'
+if (( $# == 0 )); then
+    if [[ -L $version_file || ( -e $version_file && ! -f $version_file ) ]]; then
+        die '已有中文版版本标记类型异常。'
+    fi
+    if [[ -f $version_file ]]; then mode=update; fi
+fi
 case ${1:-} in
-    --help|-h) printf '3X-UI 中文版\n空白主机安装：可指定 --port 端口、--postgres、--fail2ban、--ssl 域名或 IPv4。\n保留已有配置迁移：--migrate\n仅下载并校验：--verify-only\n'; exit 0 ;;
+    --help|-h) printf '3X-UI 中文版\n无参数时自动识别新装、原版迁移和中文版更新。\n空白主机安装可指定 --port 端口、--postgres、--fail2ban、--ssl 域名或 IPv4。\n保留已有配置迁移：--migrate\n仅下载并校验：--verify-only\n'; exit 0 ;;
     --update) mode=update; shift ;;
     --migrate) mode=migrate; shift ;;
     --verify-only) verify_only=1; shift ;;
@@ -24,12 +33,20 @@ fetch=(curl --proto '=https' --proto-redir '=https' --fail --location --silent -
 "${fetch[@]}" --max-time 45 --max-filesize 256 --output "$work/release" "$repo/3x-ui-zh-lite/packages/$channel.txt" \
     || die "暂时无法读取$([[ $channel == dev ]] && printf '开发版' || printf '稳定版')安装包清单。"
 IFS=' ' read -r version digest revision extra < "$work/release" || die '安装包清单格式错误。'
-[[ -z ${extra:-} && $version =~ ^v3\.11\.0-zh\.[1-9][0-9]{0,8}$ && $digest =~ ^[0-9a-f]{64}$ && $revision =~ ^[0-9a-f]{40}$ ]] \
+[[ -z ${extra:-} && $version =~ $version_pattern && $digest =~ ^[0-9a-f]{64}$ && $revision =~ ^[0-9a-f]{40}$ ]] \
     || die '安装包清单中的版本、摘要或提交不合法。'
 
-if [[ $mode == update && -r /usr/local/x-ui/.zh-lite-version ]] && [[ $(</usr/local/x-ui/.zh-lite-version) == "$version" ]]; then
-    printf '已是当前渠道版本 %s。\n' "$version"
-    exit 0
+if [[ $mode == update && -f $version_file ]]; then
+    if [[ -r $version_file ]]; then
+        installed_version=$(<"$version_file")
+    else
+        installed_version=$(sudo cat -- "$version_file") || die '无法读取已有中文版版本。'
+    fi
+    [[ $installed_version =~ $version_pattern ]] || die '已有中文版版本标记无效。'
+    if [[ $installed_version == "$version" ]]; then
+        printf '已是当前渠道版本 %s。\n' "$version"
+        exit 0
+    fi
 fi
 
 file="3x-ui-${version}-linux-amd64.tar.gz"
@@ -45,7 +62,7 @@ if (( verify_only )); then
     printf '安装包 %s 下载及校验通过。\n' "$version"
     exit 0
 fi
-if [[ $mode == update && -f /usr/local/x-ui/.zh-lite-migration ]]; then mode=migrate; fi
+if [[ $mode == update && -f $app/.zh-lite-migration ]]; then mode=migrate; fi
 case $mode in
     install) exec </dev/null ;;
     update) set -- --update "$@" ;;

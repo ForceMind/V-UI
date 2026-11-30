@@ -2,6 +2,7 @@
 # Verify the installer dispatch with isolated paths and no host service operations.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+host_os=$(uname -s)
 fixture=$(mktemp -d "$repo/.install-mode-test.XXXXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture"/{bin,systemd,scripts,x-ui/bin}
@@ -80,3 +81,92 @@ if ln -s "$fixture/missing" "$fixture/old-app/.zh-lite-migration" 2>/dev/null &&
     check 1 '发现已有中文版' env LOAD_STATE=loaded bash "$fixture/install.sh"
 fi
 printf '通过安装自动分流、恰当拒绝与显式更新入口验证。\n'
+
+online="$fixture/online"
+mkdir -p "$online/app" "$online/bundle/3x-ui-zh-lite"
+# Replace the marker directory and allow the unreadable-file fixture to force the sudo read.
+sed -e "s|/usr/local/x-ui|$online/app|g" \
+    -e 's/\[\[ -r \$version_file \]\]/[[ -r $version_file \&\& ${TEST_VERSION_READABLE:-yes} == yes ]]/' \
+    "$repo/install-online.sh" >"$online/installer.sh"
+cat >"$online/bundle/3x-ui-zh-lite/install.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'package %s\n' "$*" >>"$ONLINE_FIXTURE/trace"
+printf '已进入安装包。\n'
+SH
+(cd "$online/bundle/3x-ui-zh-lite"; sha256sum install.sh >SHA256SUMS)
+tar -czf "$online/package.tar.gz" -C "$online/bundle" 3x-ui-zh-lite
+read -r digest _ < <(sha256sum "$online/package.tar.gz")
+revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+printf 'v3.11.0-zh.10 %s %s\n' "$digest" "$revision" >"$online/manifest"
+export ONLINE_FIXTURE="$online"
+cat >"$fixture/bin/curl" <<'SH'
+#!/usr/bin/env bash
+set -eu
+while (( $# > 1 )); do
+    if [[ $1 == --output ]]; then output=$2; shift 2; else shift; fi
+done
+case $1 in
+    https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/packages/stable.txt)
+        printf 'manifest\n' >>"$ONLINE_FIXTURE/trace"
+        cp "$ONLINE_FIXTURE/manifest" "$output" ;;
+    https://raw.githubusercontent.com/ForceMind/V-UI/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/packages/3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz)
+        printf 'archive\n' >>"$ONLINE_FIXTURE/trace"
+        cp "$ONLINE_FIXTURE/package.tar.gz" "$output" ;;
+    *) exit 92 ;;
+esac
+SH
+cat >"$fixture/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == cat && $2 == -- && $3 == "$ONLINE_FIXTURE/app/.zh-lite-version" ]]; then
+    printf 'sudo-version\n' >>"$ONLINE_FIXTURE/trace"
+    exec "$@"
+fi
+[[ $1 == bash ]] || exit 93
+exec "$@"
+SH
+chmod +x "$fixture/bin/curl" "$fixture/bin/sudo"
+
+: >"$online/trace"
+check 0 '已进入安装包' bash "$online/installer.sh"
+[[ $(<"$online/trace") == $'manifest\narchive\npackage ' ]]
+
+printf 'v3.11.0-zh.10\n' >"$online/app/.zh-lite-version"
+for layout in native migrated; do
+    if [[ $layout == migrated ]]; then touch "$online/app/.zh-lite-migration"; fi
+    : >"$online/trace"
+    check 0 '已是当前渠道版本 v3.11.0-zh.10' bash "$online/installer.sh"
+    [[ $(<"$online/trace") == manifest ]]
+done
+
+: >"$online/trace"
+check 0 '已是当前渠道版本 v3.11.0-zh.10' env TEST_VERSION_READABLE=no bash "$online/installer.sh"
+[[ $(<"$online/trace") == $'manifest\nsudo-version' ]]
+
+printf 'v3.11.0-zh.9\n' >"$online/app/.zh-lite-version"
+: >"$online/trace"
+check 0 '已进入安装包' bash "$online/installer.sh"
+[[ $(<"$online/trace") == $'manifest\narchive\npackage --migrate' ]]
+rm "$online/app/.zh-lite-migration"
+: >"$online/trace"
+check 0 '已进入安装包' bash "$online/installer.sh"
+[[ $(<"$online/trace") == $'manifest\narchive\npackage --update' ]]
+
+: >"$online/trace"
+check 0 '已进入安装包' bash "$online/installer.sh" --port 4567
+[[ $(<"$online/trace") == $'manifest\narchive\npackage --port 4567' ]]
+: >"$online/trace"
+check 0 '下载及校验通过' bash "$online/installer.sh" --verify-only
+[[ $(<"$online/trace") == $'manifest\narchive' ]]
+
+printf 'invalid\n' >"$online/app/.zh-lite-version"
+: >"$online/trace"
+check 1 '已有中文版版本标记无效' bash "$online/installer.sh"
+[[ $(<"$online/trace") == manifest ]]
+if [[ $host_os == Linux ]]; then
+    mv "$online/app/.zh-lite-version" "$online/app/invalid"
+    ln -s "$online/app/invalid" "$online/app/.zh-lite-version"
+    : >"$online/trace"
+    check 1 '已有中文版版本标记类型异常' bash "$online/installer.sh"
+    [[ ! -s $online/trace ]]
+fi
+printf '通过公开入口自动更新、同版跳过下载与显式参数验证。\n'

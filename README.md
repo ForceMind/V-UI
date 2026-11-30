@@ -10,6 +10,8 @@
 bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh)
 ```
 
+同一条无参数命令也可用于已有中文版。它沿用保留配置的更新流程，已安装当前稳定版时只读取清单并提示当前版本。`sudo x-ui 更新` 仍可使用。
+
 空白机默认直接安装，使用 SQLite。需要附加功能时，可在新装命令后加 `--ssl example.org`、`--postgres`、`--fail2ban` 或 `--port 2053`，也可在安装后打开中文运维菜单。证书的 HTTP 验证需要服务器的 80 端口可达，域名需正确解析到本机。Cloudflare DNS 验证可从 `x-ui` 证书菜单发起。
 
 默认新装监听所有 IPv4 网卡的 `2053` 端口。安装器显示随机账号、密码，以及根据检测到的公网 IPv4 和实际端口、路径生成的管理地址。若自动检测失败，使用云控制台显示的公网 IP 和终端给出的端口与路径。直连需要主机端口与云安全组允许访问。HTTP 登录为明文，可使用 `--ssl` 或从运维菜单配置 HTTPS。
@@ -136,6 +138,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 首轮两条更新路径通过，证书签发失败后的本机 HTTP 回退被旧查询参数产生的警告拦截，发布作业未运行。布尔查询改用 `-getCert` 后仍要求真实回读，同时补验实际面板菜单吊销、模拟 ACME 和恢复 HTTP。[首轮验收](https://github.com/ForceMind/V-UI/actions/runs/46366214692)
 
 源码提交 `53174e5e90975fcca43372e913ec475d5a0714f5` 的同一个包通过十项 Ubuntu 实装用例。两种已安装的 `zh.9` 均从原有 `x-ui 更新` 入口识别并更新至 `zh.10`，更新前后的节点、原账号、证书路径、客户端关系和面板配置对照一致，原客户端继续连接。正常吊销已用实际面板和模拟 ACME 验证，隔离故障用例覆盖停止、保留文件及无成功提示。稳定清单、分支归档及 Release 资产摘要一致。已有中文版运行 `sudo x-ui 更新`。[最终验收与发布](https://github.com/ForceMind/V-UI/actions/runs/46366828768) · [zh.10 Release](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.10)
+
+公开一键入口补齐了已有中文版的自动更新分流。验证覆盖原生与接管的同版本安装跳过归档，较旧中文版走对应更新入口，显式安装参数和只下载校验沿用各自语义。复用现有 `zh.10` 包。
 
 ### 流量统计优化候选
 
