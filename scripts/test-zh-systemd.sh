@@ -217,10 +217,10 @@ version=$(<"$package/VERSION")
 [[ $version =~ ^v3\.11\.0-zh\.[1-9][0-9]*$ ]] || fail '中文包版本标记不符合目标版系。'
 prior_package=
 if [[ -n $prior_archive ]]; then
-    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == 224d9e2418f92102950233fadadfdb946ecf746b9e301970ce54b16b917528f8 ]] || fail '已发布的 zh.8 摘要不符。'
-    private '解压已发布的 zh.8' python3 "$work/extract.py" "$prior_archive" "$work/prior"
+    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == e4cc37a250f1658b1d26fb8c882c9d73cd0646e99622a2ecd8ecfc21889ff8ff ]] || fail '已发布的 zh.9 摘要不符。'
+    private '解压已发布的 zh.9' python3 "$work/extract.py" "$prior_archive" "$work/prior"
     prior_package="$work/prior/3x-ui-zh-lite"
-    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.8 && $version == v3.11.0-zh.9 ]] || fail '更新测试的起点或目标版本不符。'
+    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.9 && $version == v3.11.0-zh.10 ]] || fail '更新测试的起点或目标版本不符。'
 fi
 # 使用对应官方归档中的实际 unit；不自行拼造原版服务文件。
 official=$work/official/x-ui
@@ -805,8 +805,9 @@ original_cli_hash=$(sha256sum /usr/bin/x-ui 2>/dev/null | cut -d' ' -f1) || orig
 original_local_cli_hash=$(sha256sum /usr/local/bin/x-ui | cut -d' ' -f1)
 
 upgrade_through_installed_command() {
-    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.8 ]] || fail '更新前实际版本不是 zh.8。'
-    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.8 脚本。'
+    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.9 ]] || fail '更新前实际版本不是 zh.9。'
+    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.9 脚本。'
+    private '更新前的 zh.9 配置快照' python3 "$work/fixture.py" "$work" db-snapshot before-update-db.json
     local channel="$work/channel" revision digest
     revision=$(<"$package/SOURCE_COMMIT")
     [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail '更新包缺少有效的源码提交号。'
@@ -835,7 +836,10 @@ SH
     [[ $(<"$channel/requests") == $'manifest\narchive' ]] || fail '旧更新入口未读取候选稳定清单与固定归档。'
     [[ $(</usr/local/x-ui/.zh-lite-version) == "$version" ]] || fail '旧入口未更新实际程序版本。'
     cmp -s /usr/local/x-ui/x-ui "$package/x-ui/x-ui" || fail '旧入口未安装待发布程序。'
-    pass '使用已安装 zh.8 的 x-ui 更新入口发现并安装 zh.9，下载由隔离镜像提供'
+    private '更新后的中文版配置快照' python3 "$work/fixture.py" "$work" db-snapshot after-update-db.json
+    cmp -s "$work/before-update-db.json" "$work/after-update-db.json" || fail '更新前后的节点、账号、入站或面板配置不一致。'
+    pass '使用已安装 zh.9 的 x-ui 更新入口发现并安装 zh.10，下载由隔离镜像提供'
+    pass '按原记录 ID 确认 zh.9 更新前后的节点、账号、入站与面板配置相同'
 }
 
 case $mode in
@@ -850,7 +854,7 @@ case $mode in
         ;;
     migrate)
         if [[ -n $prior_package ]]; then
-            private '先接管到已发布的 zh.8' bash "$prior_package/install.sh"
+            private '先接管到已发布的 zh.9' bash "$prior_package/install.sh"
             systemctl stop x-ui.service
             upgrade_through_installed_command
             [[ $(systemctl show x-ui.service --property=ActiveState --value) == inactive ]] || fail '已停止的接管服务更新后被启动。'
