@@ -1,6 +1,6 @@
 # 3X-UI 中文精简版
 
-基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。
+基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.9`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.9)。
 
 ## 一条命令安装
 
@@ -54,11 +54,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ## 离线安装或更新
 
-传输同一版本的完整安装包与 `.sha256` 到目标服务器。以 `zh.6` 为例：
+传输同一版本的完整安装包与 `.sha256` 到目标服务器。以 `zh.9` 为例：
 
 ```bash
-sha256sum -c 3x-ui-v3.11.0-zh.6-linux-amd64.tar.gz.sha256
-tar -xzf 3x-ui-v3.11.0-zh.6-linux-amd64.tar.gz
+sha256sum -c 3x-ui-v3.11.0-zh.9-linux-amd64.tar.gz.sha256
+tar -xzf 3x-ui-v3.11.0-zh.9-linux-amd64.tar.gz
 cd 3x-ui-zh-lite
 sudo bash install.sh
 ```
@@ -118,6 +118,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 原中文运维脚本的面板安装函数曾命名为 `install`，证书权限助手调用同名系统工具时会误进在线安装器。修复将面板安装入口改为独立函数名并保持两个原安装入口。发布门禁新增实际伪终端绑定自定义证书和托管域名证书，检查安装器调用、私钥权限、路径、HTTPS 和续期钩子。原生和接管两类已安装 `zh.8` 均需实际更新到 `zh.9`。只有整套验收和两份公开归档校验均通过才切换稳定入口。
 
 首轮已通过两种证书路径和实际连接。续期钩子重启服务返回后，首次 HTTPS 探测时端口仍未监听。复验在核对指纹前等待 HTTPS 端口就绪，继续验证续期后提供的新证书。[证书修复首轮](https://github.com/ForceMind/V-UI/actions/runs/46353545582)
+
+`zh.9` 源码提交 `86290c79a44753ebc36b87ccb693888f62200cd6` 的同一安装包通过十项 Linux 实装验证。菜单 `20 → 5 → 1` 和自定义路径都完成证书绑定，检查了存储路径、私钥权限、真实 HTTPS 证书指纹及模拟续期后的新指纹。两种已安装的 `zh.8` 也通过更新与原客户端连接验证。本分支和 GitHub Release 的公开安装包 SHA-256 一致，稳定清单已切到 `zh.9`。已有中文版运行 `sudo x-ui 更新` 后可重新绑定证书。[通过的验收和发布](https://github.com/ForceMind/V-UI/actions/runs/46353923164)
 
 ### 流量统计优化候选
 
