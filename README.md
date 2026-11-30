@@ -103,6 +103,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 一次性上传作业将已验收的完整包保存在提交 `c6def00b9f50f69691aafc81d9e5d9cae5ad69fa`，预览入口固定使用该提交和 SHA-256。稳定清单仍为 `zh.6`。[上传记录](https://github.com/ForceMind/V-UI/actions/runs/45982148976)
 
+后续菜单对齐修正按 UTF-8 终端列宽补齐右边框，统一单复数位编号的文字起始列。帮助菜单同样按列宽打印。Bash 输出已在 `C` 和 `C.UTF-8` 环境下核对，包含所有 29 项、原顺序、分组和 ANSI 颜色。已有 `zh.7` 可单独应用本分支的 `scripts/zh-ops.sh`。完整安装包和稳定入口沿用原版本。
+
 ### 流量统计优化候选
 
 本轮范围为共享在线用户查询、批量累加本机客户端流量及与原版 `3.11.0` 的同机对比。稳定入口继续使用 `zh.6`。

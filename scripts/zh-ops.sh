@@ -3330,73 +3330,74 @@ migrate_db_prompt() {
     migrate_db "$input" "$output"
 }
 
+ops_menu_border() {
+    local line
+    printf -v line '%*s' "$1" ''
+    printf '+%s+\n' "${line// /-}"
+}
+
+ops_menu_row() {
+    local width=$1 color=$2 prefix=$3 suffix=${4:-}
+    local columns padding
+    columns=$(printf '  %s%s\n' "$prefix" "$suffix" | LC_ALL=C.UTF-8 wc -L)
+    padding=$((width - columns))
+    if (( padding < 1 )); then padding=1; fi
+    printf '|  %b%s%b%s%*s|\n' "$color" "$prefix" "$plain" "$suffix" "$padding" ''
+}
+
 show_usage() {
-    echo -e "┌────────────────────────────────────────────────────────────────┐
-│  ${blue}x-ui 运维命令用法（子命令）：${plain}                       │
-│                                                                │
-│  ${blue}x-ui${plain}                       - 管理脚本          │
-│  ${blue}x-ui start${plain}                 - 启动                             │
-│  ${blue}x-ui stop${plain}                  - 停止                              │
-│  ${blue}x-ui restart${plain}               - 重启                           │
-|  ${blue}x-ui restart-xray${plain}          - 重启 Xray                     │
-│  ${blue}x-ui status${plain}                - 当前状态                   │
-│  ${blue}x-ui settings${plain}              - 当前设置                 │
-│  ${blue}x-ui enable${plain}                - 启用开机启动   │
-│  ${blue}x-ui disable${plain}               - 关闭开机启动  │
-│  ${blue}x-ui log${plain}                   - 查看日志                       │
-│  ${blue}x-ui banlog${plain}                - 查看 Fail2ban 封禁日志          │
-│  ${blue}x-ui update${plain}                - 更新                            │
-│  ${blue}x-ui update-dev${plain}            - 更新至最新开发版   │
-│  ${blue}x-ui update-all-geofiles${plain}   - 更新全部地区规则             │
-│  ${blue}x-ui migrateDB [file]${plain}      - 转换 .db 与 .dump（SQLite）   │
-│  ${blue}x-ui pgclient [ver]${plain}        - 升级 pg_dump/pg_restore 工具 │
-│  ${blue}x-ui legacy${plain}                - 历史版本                   │
-│  ${blue}x-ui install${plain}               - 安装                           │
-│  ${blue}x-ui uninstall${plain}             - 卸载                         │
-└────────────────────────────────────────────────────────────────┘"
+    local width=64 command description
+    ops_menu_border "$width"
+    ops_menu_row "$width" "$blue" 'x-ui 运维命令用法（子命令）：'
+    ops_menu_row "$width" '' ''
+    while IFS='|' read -r command description; do
+        printf -v command '%-26s' "$command"
+        ops_menu_row "$width" "$blue" "$command" " - $description"
+    done <<'EOF'
+x-ui|管理脚本
+x-ui start|启动
+x-ui stop|停止
+x-ui restart|重启
+x-ui restart-xray|重启 Xray
+x-ui status|当前状态
+x-ui settings|当前设置
+x-ui enable|启用开机启动
+x-ui disable|关闭开机启动
+x-ui log|查看日志
+x-ui banlog|查看 Fail2ban 封禁日志
+x-ui update|更新
+x-ui update-dev|更新至最新开发版
+x-ui update-all-geofiles|更新全部地区规则
+x-ui migrateDB [file]|转换 .db 与 .dump（SQLite）
+x-ui pgclient [ver]|升级 pg_dump/pg_restore 工具
+x-ui legacy|历史版本
+x-ui install|安装
+x-ui uninstall|卸载
+EOF
+    ops_menu_border "$width"
 }
 
 show_menu() {
-    echo -e "
-╔────────────────────────────────────────────────╗
-│  ${green}3X-UI 中文运维菜单${plain}                │
-│  ${green}0.${plain} 退出                               │
-│────────────────────────────────────────────────│
-│  ${green}1.${plain} 安装                                   │
-│  ${green}2.${plain} 更新                                    │
-│  ${green}3.${plain} 更新到中文开发版     │
-│  ${green}4.${plain} 更新运维菜单                               │
-│  ${green}5.${plain} 查看历史版本用法                            │
-│  ${green}6.${plain} 卸载                                 │
-│────────────────────────────────────────────────│
-│  ${green}7.${plain} 重置账号和密码                 │
-│  ${green}8.${plain} 重置面板访问路径                       │
-│  ${green}9.${plain} 重置面板设置                            │
-│  ${green}10.${plain} 修改管理端口                              │
-│  ${green}11.${plain} 查看当前面板设置                    │
-│────────────────────────────────────────────────│
-│  ${green}12.${plain} 启动                                    │
-│  ${green}13.${plain} 停止                                     │
-│  ${green}14.${plain} 重启                                  │
-|  ${green}15.${plain} 重启 Xray                             │
-│  ${green}16.${plain} 查看状态                             │
-│  ${green}17.${plain} 日志管理                          │
-│────────────────────────────────────────────────│
-│  ${green}18.${plain} 启用开机启动                         │
-│  ${green}19.${plain} 关闭开机启动                        │
-│────────────────────────────────────────────────│
-│  ${green}20.${plain} 证书签发和续期               │
-│  ${green}21.${plain} Cloudflare DNS 证书               │
-│  ${green}22.${plain} Fail2ban 和 IP 限制                      │
-│  ${green}23.${plain} 防火墙管理                      │
-│  ${green}24.${plain} SSH 端口转发说明           │
-│  ${green}25.${plain} PostgreSQL 管理                    │
-│────────────────────────────────────────────────│
-│  ${green}26.${plain} 启用 BBR                               │
-│  ${green}27.${plain} 更新地区规则                         │
-│  ${green}28.${plain} Ookla 网络测速                       │
-╚────────────────────────────────────────────────╝
-"
+    local width=48 index number
+    local -a labels=(
+        '退出'
+        '安装' '更新' '更新到中文开发版' '更新运维菜单' '查看历史版本用法' '卸载'
+        '重置账号和密码' '重置面板访问路径' '重置面板设置' '修改管理端口' '查看当前面板设置'
+        '启动' '停止' '重启' '重启 Xray' '查看状态' '日志管理'
+        '启用开机启动' '关闭开机启动'
+        '证书签发和续期' 'Cloudflare DNS 证书' 'Fail2ban 和 IP 限制' '防火墙管理' 'SSH 端口转发说明' 'PostgreSQL 管理'
+        '启用 BBR' '更新地区规则' 'Ookla 网络测速'
+    )
+    printf '\n'
+    ops_menu_border "$width"
+    ops_menu_row "$width" "$green" '3X-UI 中文运维菜单'
+    for index in "${!labels[@]}"; do
+        case $index in 1|7|12|18|20|26) ops_menu_border "$width" ;; esac
+        printf -v number '%3s' "$index."
+        ops_menu_row "$width" "$green" "$number" " ${labels[index]}"
+    done
+    ops_menu_border "$width"
+    printf '\n'
     show_status
     echo && read -rp "请输入选项 [0-28]：" num
 
