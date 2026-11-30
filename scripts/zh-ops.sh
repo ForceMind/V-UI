@@ -1260,7 +1260,7 @@ certificate_revoke() {
             return 1
         fi
         if [[ $path == "$xui_cert_root/$name/"* || $resolved == "$certificate_dir/"* ]]; then
-            if ! xui_cli cert -reset; then
+            if ! xui_cli cert -reset >/dev/null; then
                 LOGE '无法确认面板证书配置已清空，已停止吊销。'
                 return 1
             fi

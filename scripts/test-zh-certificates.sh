@@ -33,6 +33,10 @@ xui_service_exec() {
                 printf '获取证书文件失败\n'
             fi
             if [[ -f $fixture/fail-readback && -f $fixture/reset-written ]]; then return 72; fi
+            if [[ -f $fixture/fail-readback-output && -f $fixture/reset-written ]]; then
+                printf '获取证书文件失败\ncert: \nkey: \n'
+                return 0
+            fi
             printf 'cert: %s\nkey: %s\n' "$(cat "$fixture/panel-cert")" "$(cat "$fixture/panel-key")"
             ;;
         'cert -reset')
@@ -41,6 +45,7 @@ xui_service_exec() {
             : >"$fixture/panel-cert"
             : >"$fixture/panel-key"
             touch "$fixture/reset-written"
+            printf '面板证书设置成功\n面板证书私钥设置成功\n'
             ;;
         *) return 75 ;;
     esac
@@ -120,7 +125,7 @@ assert_preserved() {
     [[ $(<"$fixture/cert/example.com/fullchain.pem") == original-cert ]]
     [[ $(<"$fixture/cert/example.com/privkey.pem") == original-key ]]
     [[ $(<"$HOME/.acme.sh/example.com/example.com.conf") == renewal-record ]]
-    ! grep -Eq '^信息：已(吊销|清除)' "$fixture/output"
+    ! grep -Eq '^信息：已(吊销|清除)|设置成功' "$fixture/output"
 }
 cert_path="$fixture/cert/example.com/fullchain.pem"
 key_path="$fixture/cert/example.com/privkey.pem"
@@ -144,6 +149,14 @@ assert_preserved
 grep -Fq '无法确认面板证书配置已清空，已停止吊销' "$fixture/output"
 rm "$fixture/fail-readback"
 printf 'PASS reset readback failure also stops before ACME mutation, deletion or restart\n'
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-readback-output"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings' ]]
+assert_preserved
+rm "$fixture/fail-readback-output"
+printf 'PASS an error printed alongside empty paths is not accepted as reset success\n'
 
 prepare_revocation "$cert_path" "$key_path"
 touch "$fixture/fail-settings"

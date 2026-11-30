@@ -90,10 +90,13 @@ xui_cli() (
         local settings cert= key=
         if [[ $2 == -webCert ]]; then cert=$3; key=$5; fi
         settings=$(xui_service_exec setting -getCert true) || return
-        if ! grep -Fxq -- "cert: $cert" <<< "$settings" || ! grep -Fxq -- "key: $key" <<< "$settings"; then
-            printf '无法确认面板已保存所需的证书和私钥路径。\n' >&2
-            return 1
+        if [[ $2 == -reset ]]; then
+            [[ $settings == $'cert: \nkey: ' ]] && return 0
+        elif grep -Fxq -- "cert: $cert" <<< "$settings" && grep -Fxq -- "key: $key" <<< "$settings"; then
+            return 0
         fi
+        printf '无法确认面板已保存所需的证书和私钥路径。\n' >&2
+        return 1
     fi
 )
 
