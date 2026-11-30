@@ -763,9 +763,10 @@ case $mode in
         if [[ -n $prior_package ]]; then
             upgrade_through_installed_command
             systemctl is-active --quiet x-ui.service || fail '运行中的原生中文版更新后未恢复运行。'
+        else
+            systemctl restart x-ui.service
         fi
-        systemctl restart x-ui.service
-        private '重启后新装API' python3 "$work/fixture.py" "$work" probe after-api.json
+        private '服务启动后读取原配置' python3 "$work/fixture.py" "$work" probe after-api.json
         ;;
     migrate)
         if [[ -n $prior_package ]]; then
@@ -857,7 +858,8 @@ pid=$(systemctl show x-ui.service --property=MainPID --value)
 pass '旧账号、端口路径、客户端及关系、流量计数、证书、资源与最终代理保真'
 if [[ $mode != rollback ]]; then
     cmp -s /usr/local/x-ui/zh-ops.sh "$package/scripts/zh-ops.sh" || fail '真实安装的运维菜单脚本与候选包不一致。'
-    private '读取安装后的运维菜单' bash -c 'printf "0\n" | LC_ALL=C /usr/local/bin/x-ui'
+    private '读取安装后的运维菜单' bash -c \
+        'printf "0\n" | LC_ALL=C timeout 30s script --quiet --return --command "test -t 0 && exec /usr/local/bin/x-ui" /dev/null'
     python3 -I - "$work/读取安装后的运维菜单.log" <<'PY'
 import pathlib, re, sys, unicodedata
 output = pathlib.Path(sys.argv[1]).read_text()
