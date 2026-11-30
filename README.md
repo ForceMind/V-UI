@@ -1,6 +1,6 @@
 # 3X-UI 中文精简版
 
-基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.9`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.9)。
+基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.10`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.10)。
 
 ## 一条命令安装
 
@@ -54,11 +54,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ## 离线安装或更新
 
-传输同一版本的完整安装包与 `.sha256` 到目标服务器。以 `zh.9` 为例：
+传输同一版本的完整安装包与 `.sha256` 到目标服务器。以 `zh.10` 为例：
 
 ```bash
-sha256sum -c 3x-ui-v3.11.0-zh.9-linux-amd64.tar.gz.sha256
-tar -xzf 3x-ui-v3.11.0-zh.9-linux-amd64.tar.gz
+sha256sum -c 3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz.sha256
+tar -xzf 3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz
 cd 3x-ui-zh-lite
 sudo bash install.sh
 ```
@@ -134,6 +134,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 已批准将上述吊销修复打包并发布独立 GitHub Release。先重跑吊销隔离测试，核对随包脚本来自同一提交，再用原生和接管版 `zh.9` 实际执行 `x-ui 更新`。按原记录和关联核对节点、账号、证书、客户端及面板配置，继续验证原客户端连接、新装、原版迁移和回退。验收后同时验证分支归档与 Release 资产，再切换稳定清单。已获准在本中文分支的发行中使用一次性 Actions 发布作业，结束后清理作业。
 
 首轮两条更新路径通过，证书签发失败后的本机 HTTP 回退被旧查询参数产生的警告拦截，发布作业未运行。布尔查询改用 `-getCert` 后仍要求真实回读，同时补验实际面板菜单吊销、模拟 ACME 和恢复 HTTP。[首轮验收](https://github.com/ForceMind/V-UI/actions/runs/46366214692)
+
+源码提交 `53174e5e90975fcca43372e913ec475d5a0714f5` 的同一个包通过十项 Ubuntu 实装用例。两种已安装的 `zh.9` 均从原有 `x-ui 更新` 入口识别并更新至 `zh.10`，更新前后的节点、原账号、证书路径、客户端关系和面板配置对照一致，原客户端继续连接。正常吊销已用实际面板和模拟 ACME 验证，隔离故障用例覆盖停止、保留文件及无成功提示。稳定清单、分支归档及 Release 资产摘要一致。已有中文版运行 `sudo x-ui 更新`。[最终验收与发布](https://github.com/ForceMind/V-UI/actions/runs/46366828768) · [zh.10 Release](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.10)
 
 ### 流量统计优化候选
 
