@@ -15,16 +15,46 @@ xui_migrated() { return 0; }
 xui_migrated() { return 1; }
 [[ $(xui_certificate_root) == /etc/x-ui-managed-certs ]]
 sed -n '/^is_domain()/,/^}/p' "$repo/scripts/zh-ops.sh" > "$fixture/functions.sh"
-sed -n '/^certificate_list_names()/,/^ssl_cert_issue_main()/p' "$repo/scripts/zh-ops.sh" | sed '$d' >> "$fixture/functions.sh"
+sed -n '/^certificate_list_names()/,/^ssl_cert_issue_for_ip()/p' "$repo/scripts/zh-ops.sh" | sed '$d' >> "$fixture/functions.sh"
 source "$fixture/functions.sh"
 LOGI() { printf '信息：%s\n' "$*"; }
 LOGE() { printf '错误：%s\n' "$*" >&2; }
+show_menu() { return 0; }
+restart() { printf 'restart\n' >>"$fixture/revoke-trace"; }
+# Run the actual xui_cli confirmation using an isolated working directory and panel CLI.
+cd() {
+    if [[ $1 == /usr/local/x-ui ]]; then builtin cd "$fixture"; else builtin cd "$@"; fi
+}
+xui_service_exec() {
+    case "$1 $2" in
+        'setting -getCert')
+            printf 'settings\n' >>"$fixture/revoke-trace"
+            if [[ -f $fixture/fail-settings ]]; then
+                printf '获取证书文件失败\n'
+            fi
+            if [[ -f $fixture/fail-readback && -f $fixture/reset-written ]]; then return 72; fi
+            printf 'cert: %s\nkey: %s\n' "$(cat "$fixture/panel-cert")" "$(cat "$fixture/panel-key")"
+            ;;
+        'cert -reset')
+            printf 'reset\n' >>"$fixture/revoke-trace"
+            [[ ! -f $fixture/fail-reset ]] || return 71
+            : >"$fixture/panel-cert"
+            : >"$fixture/panel-key"
+            touch "$fixture/reset-written"
+            ;;
+        *) return 75 ;;
+    esac
+}
+: >"$fixture/panel-cert"
+: >"$fixture/panel-key"
+green= plain= red= yellow=
 if [[ -n ${XUI_TEST_PYTHON:-} ]]; then python3() { "$XUI_TEST_PYTHON" "$@"; }; fi
 openssl() { printf 'X509v3 Subject Alternative Name:\n    IP Address:198.51.100.10, IP Address:2001:DB8::10\n'; }
 cat > "$HOME/.acme.sh/acme.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s|' "$@" >> "$fixture/acme-calls"
 printf '\n' >> "$fixture/acme-calls"
+printf '%s\n' "${1#--}" >>"$fixture/revoke-trace"
 case $1 in
     --list)
         printf 'Main_Domain KeyLength SAN\nexample.com ec-256 no\n198.51.100.10 ec-256 no\n203.0.113.77 ec-256 no\n'
@@ -32,7 +62,7 @@ case $1 in
     --renew) [[ ! -f $fixture/fail-renew ]] ;;
     --installcert) [[ ! -f $fixture/fail-register ]] ;;
     --revoke) [[ ! -f $fixture/fail-revoke ]] ;;
-    --remove) : ;;
+    --remove) [[ ! -f $fixture/fail-remove ]] ;;
     --set-default-ca) : ;;
     --register-account) [[ ! -f $fixture/fail-account ]] ;;
     *) exit 1 ;;
@@ -74,6 +104,94 @@ grep -Fq '已为 example.com 注册' "$fixture/output"
 certificate_revoke example.com > "$fixture/output"
 [[ ! -e $fixture/cert/example.com && -d $fixture/cert/ip && -d $fixture/cert/other.example.com ]]
 printf 'PASS successful registration and scoped revocation\n'
+
+prepare_revocation() {
+    mkdir -p "$fixture/cert/example.com" "$HOME/.acme.sh/example.com"
+    printf original-cert >"$fixture/cert/example.com/fullchain.pem"
+    printf original-key >"$fixture/cert/example.com/privkey.pem"
+    printf renewal-record >"$HOME/.acme.sh/example.com/example.com.conf"
+    printf '%s' "$1" >"$fixture/panel-cert"
+    printf '%s' "$2" >"$fixture/panel-key"
+    rm -f "$fixture/reset-written"
+    : >"$fixture/revoke-trace"
+}
+revoke_menu() { ssl_cert_issue_main <<< $'2\nexample.com\n0'; }
+assert_preserved() {
+    [[ $(<"$fixture/cert/example.com/fullchain.pem") == original-cert ]]
+    [[ $(<"$fixture/cert/example.com/privkey.pem") == original-key ]]
+    [[ $(<"$HOME/.acme.sh/example.com/example.com.conf") == renewal-record ]]
+    ! grep -Eq '^信息：已(吊销|清除)' "$fixture/output"
+}
+cert_path="$fixture/cert/example.com/fullchain.pem"
+key_path="$fixture/cert/example.com/privkey.pem"
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-reset"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset' ]]
+assert_preserved
+[[ $(<"$fixture/panel-cert") == "$cert_path" && $(<"$fixture/panel-key") == "$key_path" ]]
+grep -Fq '无法确认面板证书配置已清空，已停止吊销' "$fixture/output"
+rm "$fixture/fail-reset"
+printf 'PASS failed panel reset stops before ACME mutation, deletion or restart\n'
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-readback"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings' ]]
+assert_preserved
+[[ -f $fixture/reset-written ]]
+grep -Fq '无法确认面板证书配置已清空，已停止吊销' "$fixture/output"
+rm "$fixture/fail-readback"
+printf 'PASS reset readback failure also stops before ACME mutation, deletion or restart\n'
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-settings"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings' ]]
+assert_preserved
+rm "$fixture/fail-settings"
+printf 'PASS malformed settings stop before clearing or revoking\n'
+
+prepare_revocation "$fixture/cert/outside.pem" "$key_path"
+revoke_menu >"$fixture/output" 2>&1
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings\nrevoke\nremove\nrestart' ]]
+[[ -f $fixture/reset-written && ! -s $fixture/panel-cert && ! -s $fixture/panel-key ]]
+[[ ! -e $fixture/cert/example.com && ! -e $HOME/.acme.sh/example.com && -d $fixture/cert/other.example.com ]]
+grep -Fq '已吊销并删除证书' "$fixture/output"
+printf 'PASS even a bound key alone is reset and verified before deleting, then restarts once\n'
+
+prepare_revocation "$fixture/cert/example.com-old/fullchain.pem" "$fixture/cert/example.com-old/privkey.pem"
+revoke_menu >"$fixture/output" 2>&1
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nrevoke\nremove' ]]
+[[ ! -e $fixture/cert/example.com && -s $fixture/panel-cert && -s $fixture/panel-key ]]
+printf 'PASS revoking an unused certificate leaves the similarly named panel binding running\n'
+
+if [[ $(uname -s) == Linux ]]; then
+    prepare_revocation "$fixture/cert-link.pem" "$fixture/cert/outside-key.pem"
+    ln -s "$cert_path" "$fixture/cert-link.pem"
+    revoke_menu >"$fixture/output" 2>&1
+    [[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings\nrevoke\nremove\nrestart' ]]
+    printf 'PASS an aliased bound certificate is also cleared before deletion\n'
+fi
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-revoke"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings\nrevoke' ]]
+assert_preserved
+grep -Fq '服务尚未重启' "$fixture/output"
+rm "$fixture/fail-revoke"
+printf 'PASS CA revocation error preserves records and files, without restarting\n'
+
+prepare_revocation "$cert_path" "$key_path"
+touch "$fixture/fail-remove"
+if revoke_menu >"$fixture/output" 2>&1; then exit 1; fi
+[[ $(<"$fixture/revoke-trace") == $'list\nsettings\nreset\nsettings\nrevoke\nremove' ]]
+assert_preserved
+grep -Fq '证书已吊销，但移除续期记录失败' "$fixture/output"
+rm "$fixture/fail-remove"
+printf 'PASS renewal-removal failure preserves files and accurately reports partial success\n'
 
 # Execute the actual provisioning guard as a function; failed account registration
 # must return before any issuance and must not claim issuance success.

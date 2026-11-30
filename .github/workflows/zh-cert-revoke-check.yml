@@ -1,0 +1,28 @@
+name: 中文证书吊销验收
+
+on:
+  push:
+    branches: [3x-ui-zh-lite]
+    paths:
+      - '.github/workflows/zh-cert-revoke-check.yml'
+      - 'scripts/zh-ops.sh'
+      - 'scripts/zh-helpers.sh'
+      - 'scripts/test-zh-certificates.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  revoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 验证吊销成功、清空失败和下游失败
+        run: |
+          for path in scripts/zh-ops.sh scripts/zh-helpers.sh scripts/test-zh-certificates.sh; do
+            bash -n "$path"
+          done
+          bash scripts/test-zh-certificates.sh

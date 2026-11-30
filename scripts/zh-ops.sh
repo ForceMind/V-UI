@@ -1245,12 +1245,46 @@ certificate_register_hook() {
 }
 
 certificate_revoke() {
-    local name=$1 id
+    local name=$1 id settings path resolved certificate_dir cleared_note=
+    local fields=$'^cert: ([^\n]*)\nkey: ([^\n]*)$'
     id=$(certificate_acme_id "$name") || { LOGE '无法确认此证书的实际签发标识。'; return 1; }
-    if ! ~/.acme.sh/acme.sh --revoke -d "$id"; then LOGE '证书吊销失败，已保留证书与续期配置。'; return 1; fi
-    if ! ~/.acme.sh/acme.sh --remove -d "$id"; then LOGE '证书已吊销，但移除续期记录失败，已保留本地文件。'; return 1; fi
-    rm -rf -- ~/.acme.sh/"$id" ~/.acme.sh/"${id}_ecc" "$xui_cert_root/$name" || return 1
+    if ! settings=$(xui_cli setting -getCert true) || [[ ! $settings =~ $fields ]]; then
+        LOGE '无法确认当前面板证书配置，已停止吊销。'
+        return 1
+    fi
+    certificate_dir=$(realpath -m -- "$xui_cert_root/$name") || return 1
+    for path in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; do
+        [[ -n $path ]] || continue
+        if [[ $path != /* ]] || ! resolved=$(realpath -m -- "$path"); then
+            LOGE '无法确认面板证书文件的实际路径，已停止吊销。'
+            return 1
+        fi
+        if [[ $path == "$xui_cert_root/$name/"* || $resolved == "$certificate_dir/"* ]]; then
+            if ! xui_cli cert -reset; then
+                LOGE '无法确认面板证书配置已清空，已停止吊销。'
+                return 1
+            fi
+            cleared_note='面板中保存的证书配置已清空，服务尚未重启。'
+            break
+        fi
+    done
+    if ! ~/.acme.sh/acme.sh --revoke -d "$id"; then
+        LOGE "未能确认 CA 已吊销证书，已保留本地文件和续期记录。$cleared_note"
+        return 1
+    fi
+    if ! ~/.acme.sh/acme.sh --remove -d "$id"; then
+        LOGE "证书已吊销，但移除续期记录失败，已保留本地文件。$cleared_note"
+        return 1
+    fi
+    if ! rm -rf -- ~/.acme.sh/"$id" ~/.acme.sh/"${id}_ecc" "$xui_cert_root/$name"; then
+        LOGE "证书已吊销，但未完整删除本地证书文件。$cleared_note"
+        return 1
+    fi
     LOGI "已吊销并删除证书：$name（$id）"
+    if [[ -n $cleared_note ]]; then
+        LOGI "已清除面板中指向 ${name} 的证书路径，正在重启面板。"
+        restart
+    fi
 }
 
 ssl_cert_issue_main() {
@@ -1282,15 +1316,6 @@ ssl_cert_issue_main() {
                 read -rp "请输入列表中的域名，以吊销并删除其证书： " domain
                 if certificate_selection_valid "$domain" "$domains"; then
                     certificate_revoke "$domain" || return 1
-
-                    # If the panel currently serves this domain's cert, clear the stored paths
-                    # so it stops loading the now-deleted files, then restart.
-                    local existing_cert=$(xui_cli setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
-                    if [[ "${existing_cert}" == "${xui_cert_root}/${domain}/"* ]]; then
-                        xui_cli cert -reset
-                        LOGI "已清除面板中指向 ${domain} 的证书路径，正在重启面板。"
-                        restart
-                    fi
                 else
                     echo "输入的域名无效。"
                 fi
