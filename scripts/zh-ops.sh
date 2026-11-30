@@ -1248,7 +1248,7 @@ certificate_revoke() {
     local name=$1 id settings path resolved certificate_dir cleared_note=
     local fields=$'^cert: ([^\n]*)\nkey: ([^\n]*)$'
     id=$(certificate_acme_id "$name") || { LOGE '无法确认此证书的实际签发标识。'; return 1; }
-    if ! settings=$(xui_cli setting -getCert true) || [[ ! $settings =~ $fields ]]; then
+    if ! settings=$(xui_cli setting -getCert) || [[ ! $settings =~ $fields ]]; then
         LOGE '无法确认当前面板证书配置，已停止吊销。'
         return 1
     fi

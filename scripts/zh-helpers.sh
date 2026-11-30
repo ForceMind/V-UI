@@ -89,7 +89,7 @@ xui_cli() (
     if [[ ${1:-} == cert && ( ${2:-} == -webCert || ${2:-} == -reset ) ]]; then
         local settings cert= key=
         if [[ $2 == -webCert ]]; then cert=$3; key=$5; fi
-        settings=$(xui_service_exec setting -getCert true) || return
+        settings=$(xui_service_exec setting -getCert) || return
         if [[ $2 == -reset ]]; then
             [[ $settings == $'cert: \nkey: ' ]] && return 0
         elif grep -Fxq -- "cert: $cert" <<< "$settings" && grep -Fxq -- "key: $key" <<< "$settings"; then

@@ -29,6 +29,7 @@ xui_service_exec() {
     case "$1 $2" in
         'setting -getCert')
             printf 'settings\n' >>"$fixture/revoke-trace"
+            if (( $# > 2 )); then printf '警告：已忽略参数 true\n'; fi
             if [[ -f $fixture/fail-settings ]]; then
                 printf '获取证书文件失败\n'
             fi

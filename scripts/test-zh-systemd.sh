@@ -628,7 +628,7 @@ SH
     install -m 0644 /etc/x-ui-ci-fixture/fullchain.pem "$managed/fullchain.pem"
     install -m 0644 /etc/x-ui-ci-fixture/privkey.pem "$managed/privkey.pem"
     install -d -m 0700 /root/.acme.sh
-    export CI_CERT_HOOK="$work/续期钩子" CI_CERT_MANAGED="$managed"
+    export CI_CERT_HOOK="$work/续期钩子" CI_CERT_MANAGED="$managed" CI_CERT_REVOCATION="$work/吊销记录"
     cat >/root/.acme.sh/acme.sh <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -640,6 +640,12 @@ case $1 in
            $7 == --fullchain-file && $8 == "$CI_CERT_MANAGED/fullchain.pem" &&
            $9 == --reloadcmd ]] || exit 1
         printf '%s\n' "${10}" >"$CI_CERT_HOOK" ;;
+    --revoke|--remove)
+        [[ $# == 3 && $2 == -d && $3 == panel.example.invalid ]] || exit 1
+        persisted=$(runuser -u x-ui-zh -- env XUI_DB_FOLDER=/etc/x-ui XUI_LOG_FOLDER=/var/log/x-ui \
+            /usr/local/x-ui/x-ui setting -getCert)
+        [[ $persisted == $'cert: \nkey: ' ]] || exit 1
+        printf '%s\n' "$1" >>"$CI_CERT_REVOCATION" ;;
     *) exit 1 ;;
 esac
 SH
@@ -660,6 +666,16 @@ SH
     private '执行实际续期重启命令' bash -c "$hook"
     private '验证续期后的新证书实际生效' verify_bound_tls "$managed/fullchain.pem" "$managed/privkey.pem"
     pass '20 → 5 → 1 保留私钥权限，绑定域名证书并在续期钩子后实际提供新证书，全程未调用安装器'
+    mkdir /root/.acme.sh/panel.example.invalid
+    printf 'CI renewal record\n' >/root/.acme.sh/panel.example.invalid/panel.example.invalid.conf
+    private '通过真实面板菜单吊销证书' bash -c \
+        'printf "20\n2\npanel.example.invalid\n\n0\n" |
+        timeout 35s script --quiet --return --command "exec /usr/local/bin/x-ui" /dev/null'
+    [[ $(<"$CI_CERT_REVOCATION") == $'--revoke\n--remove' ]] || fail 'ACME 模拟收到的吊销和移除顺序不符。'
+    [[ ! -e $managed && ! -e /root/.acme.sh/panel.example.invalid && ! -e $CI_CERT_INSTALL_CALLED ]] || fail '吊销后证书目录、续期记录或面板安装保护不符。'
+    private '吊销后验证面板恢复 HTTP' curl --noproxy '*' --fail --silent --max-time 8 \
+        --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 "http://127.0.0.1:2053$panel_path"
+    pass '20 → 2 实际清空并回读面板证书，按顺序模拟吊销和移除记录，服务恢复 HTTP'
     exit 0
 fi
 
