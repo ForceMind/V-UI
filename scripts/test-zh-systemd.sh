@@ -606,7 +606,8 @@ SH
             /usr/local/x-ui/x-ui setting -getCert true)
         grep -Fqx "cert: $cert" <<<"$persisted" || return 1
         grep -Fqx "key: $key" <<<"$persisted" || return 1
-        curl --noproxy '*' --fail --silent --max-time 8 --cacert "$work/ca.pem" \
+        curl --noproxy '*' --fail --silent --max-time 8 \
+            --retry 8 --retry-connrefused --retry-delay 1 --retry-max-time 10 --cacert "$work/ca.pem" \
             --resolve "$domain:2053:127.0.0.1" "https://$domain:2053$panel_path" >/dev/null
         expected=$(openssl x509 -in "$cert" -noout -sha256 -fingerprint)
         presented=$(timeout 8s openssl s_client -connect 127.0.0.1:2053 -servername "$domain" \
@@ -650,6 +651,7 @@ SH
     runuser -u x-ui-zh -- test -r "$managed/privkey.pem" || fail '服务账号不能读取私钥。'
     ! runuser -u nobody -- test -r "$managed/privkey.pem" || fail '未授权用户仍可读取私钥。'
     private '验证托管域名证书实际生效' verify_bound_tls "$managed/fullchain.pem" "$managed/privkey.pem"
+    pass '20 → 5 → 1 已绑定托管证书，私钥权限和实际提供的证书一致'
     hook=$(<"$CI_CERT_HOOK")
     [[ $hook == '/usr/local/bin/x-ui cert-permissions && x-ui restart' ]] || fail '注册的续期命令不符。'
     private '模拟证书续期写入新证书' openssl x509 -req -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
