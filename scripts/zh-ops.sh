@@ -1516,35 +1516,6 @@ ssl_cert_issue_for_ip() {
         fi
     fi
 
-    # install socat
-    case "${release}" in
-        ubuntu | debian | armbian)
-            apt-get update > /dev/null 2>&1 && apt-get install socat -y > /dev/null 2>&1
-            ;;
-        fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol)
-            dnf makecache -y > /dev/null 2>&1 && dnf -y install socat > /dev/null 2>&1
-            ;;
-        centos)
-            if [[ "${VERSION_ID}" =~ ^7 ]]; then
-                yum makecache -y > /dev/null 2>&1 && yum -y install socat > /dev/null 2>&1
-            else
-                dnf makecache -y > /dev/null 2>&1 && dnf -y install socat > /dev/null 2>&1
-            fi
-            ;;
-        arch | manjaro | parch)
-            pacman -Sy --noconfirm socat > /dev/null 2>&1
-            ;;
-        opensuse-tumbleweed | opensuse-leap)
-            zypper refresh > /dev/null 2>&1 && zypper -q install -y socat > /dev/null 2>&1
-            ;;
-        alpine)
-            apk add socat curl openssl > /dev/null 2>&1
-            ;;
-        *)
-            LOGW "当前系统不支持自动安装 socat，请手动安装"
-            ;;
-    esac
-
     # Create certificate directory
     certPath="${xui_cert_root}/ip"
     mkdir -p "$certPath"
@@ -1671,41 +1642,6 @@ ssl_cert_issue() {
             LOGE "acme.sh 安装失败，请检查日志"
             exit 1
         fi
-    fi
-
-    # install socat
-    case "${release}" in
-        ubuntu | debian | armbian)
-            apt-get update > /dev/null 2>&1 && apt-get install socat -y > /dev/null 2>&1
-            ;;
-        fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol)
-            dnf makecache -y > /dev/null 2>&1 && dnf -y install socat > /dev/null 2>&1
-            ;;
-        centos)
-            if [[ "${VERSION_ID}" =~ ^7 ]]; then
-                yum makecache -y > /dev/null 2>&1 && yum -y install socat > /dev/null 2>&1
-            else
-                dnf makecache -y > /dev/null 2>&1 && dnf -y install socat > /dev/null 2>&1
-            fi
-            ;;
-        arch | manjaro | parch)
-            pacman -Sy --noconfirm socat > /dev/null 2>&1
-            ;;
-        opensuse-tumbleweed | opensuse-leap)
-            zypper refresh > /dev/null 2>&1 && zypper -q install -y socat > /dev/null 2>&1
-            ;;
-        alpine)
-            apk add socat curl openssl > /dev/null 2>&1
-            ;;
-        *)
-            LOGW "当前系统不支持自动安装 socat，请手动安装"
-            ;;
-    esac
-    if [ $? -ne 0 ]; then
-        LOGE "socat 安装失败，请检查日志"
-        exit 1
-    else
-        LOGI "socat 安装成功。"
     fi
 
     # get the domain here, and we need to verify it

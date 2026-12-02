@@ -223,3 +223,51 @@ if registration_before_issue > "$fixture/output" 2>&1; then exit 1; fi
 [[ ! -e $fixture/issuance ]]
 grep -Fq 'ACME 账号注册失败' "$fixture/output"
 printf 'PASS failed ACME account registration stops before issuance\n'
+
+# Exercise the menu's dependency path up to domain input or IP certificate setup.
+(
+    {
+        sed -n '/^ssl_cert_issue()/,/^    # get the domain here/p' "$repo/scripts/zh-ops.sh" | sed '$d'
+        printf '    printf "domain\\n" >> "$fixture/cert-ready"\n}\n'
+        sed -n '/^ssl_cert_issue_for_ip()/,/^    # Create certificate directory/p' "$repo/scripts/zh-ops.sh" | sed '$d'
+        printf '    printf "ip\\n" >> "$fixture/cert-ready"\n}\n'
+    } > "$fixture/dependencies.sh"
+    source "$fixture/dependencies.sh"
+
+    release=ubuntu
+    command() {
+        case "$*" in
+            '-v socat'|'-v crontab') [[ -f $fixture/deps-present ]] ;;
+            '-v apt-get') return 0 ;;
+            *) builtin command "$@" ;;
+        esac
+    }
+    apt-get() {
+        printf '%s\n' "$*" >> "$fixture/apt-calls"
+        case "$*" in
+            update) return "${REFRESH_STATUS:-0}" ;;
+            'install -y socat cron') touch "$fixture/deps-present" ;;
+            *) return 91 ;;
+        esac
+    }
+    xui_cli() { printf 'webBasePath: /test/\nport: 2053\n'; }
+    curl() { printf '198.51.100.10\n200\n'; }
+    confirm() { return 0; }
+
+    touch "$fixture/deps-present"
+    ssl_cert_issue > "$fixture/output"
+    ssl_cert_issue_for_ip <<< '' >> "$fixture/output"
+    [[ ! -e $fixture/apt-calls && $(<"$fixture/cert-ready") == $'domain\nip' ]]
+
+    rm "$fixture/deps-present"
+    ssl_cert_issue > "$fixture/output"
+    ssl_cert_issue_for_ip <<< '' >> "$fixture/output"
+    [[ $(<"$fixture/apt-calls") == $'update\ninstall -y socat cron' ]]
+    [[ $(<"$fixture/cert-ready") == $'domain\nip\ndomain\nip' ]]
+
+    rm "$fixture/deps-present" "$fixture/cert-ready"
+    : > "$fixture/apt-calls"
+    if REFRESH_STATUS=42 ssl_cert_issue > "$fixture/output"; then exit 1; fi
+    [[ $(<"$fixture/apt-calls") == update && ! -e $fixture/cert-ready ]]
+)
+printf 'PASS certificate dependencies are reused and Apt runs only when needed\n'
