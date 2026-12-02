@@ -802,6 +802,7 @@ show_status() {
             ;;
     esac
     show_xray_status
+    show_bbr_status
     show_mtproto_status
 }
 
@@ -833,6 +834,17 @@ show_xray_status() {
         echo -e "Xray 状态： ${green}运行中${plain}"
     else
         echo -e "Xray 状态： ${red}未运行${plain}"
+    fi
+}
+
+show_bbr_status() {
+    local algorithm
+    if ! algorithm=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null) || [[ -z $algorithm ]]; then
+        echo -e "BBR 状态： ${yellow}无法读取${plain}"
+    elif [[ $algorithm =~ ^bbr[23]?$ ]]; then
+        echo -e "BBR 状态： ${green}已启用${plain}"
+    else
+        echo -e "BBR 状态： ${yellow}未启用${plain}"
     fi
 }
 
