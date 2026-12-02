@@ -6,6 +6,8 @@
 
 在线入口读取本分支的 `packages/stable.txt`，从清单指定的提交下载完整的同版本安装包并校验 SHA-256。入口使用服务器上的 Bash 和 curl。
 
+在线脚本会分别检查下载和解包所需的空间，依次尝试可写且空间充足的 `TMPDIR`、`/tmp` 和 `/var/tmp`。比如 `/tmp` 放得下压缩包但放不下解压文件时，脚本会自动换目录解包。退出时会清理本次的临时文件。
+
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh)
 ```
@@ -140,6 +142,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 源码提交 `53174e5e90975fcca43372e913ec475d5a0714f5` 的同一个包通过十项 Ubuntu 实装用例。两种已安装的 `zh.9` 均从原有 `x-ui 更新` 入口识别并更新至 `zh.10`，更新前后的节点、原账号、证书路径、客户端关系和面板配置对照一致，原客户端继续连接。正常吊销已用实际面板和模拟 ACME 验证，隔离故障用例覆盖停止、保留文件及无成功提示。稳定清单、分支归档及 Release 资产摘要一致。已有中文版运行 `sudo x-ui 更新`。[最终验收与发布](https://github.com/ForceMind/V-UI/actions/runs/46366828768) · [zh.10 Release](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.10)
 
 公开一键入口补齐了已有中文版的自动更新分流。验证覆盖原生与接管的同版本安装跳过归档，较旧中文版走对应更新入口，显式安装参数和只下载校验沿用各自语义。复用现有 `zh.10` 包。
+
+公开一键入口增加临时目录自动回退。`bash scripts/test-zh-install-mode.sh` 通过本地隔离测试，覆盖模拟 `/tmp` 容量为 207 MiB 且下载后剩余空间不足、切换至 `/var/tmp` 解包、自定义目录优先、全部目录空间不足时在安装前停止以及临时文件清理。已有中文版自动更新和同版本跳过下载的用例继续通过。稳定清单和 `zh.10` 安装包沿用原版本。
 
 ### 流量统计优化候选
 

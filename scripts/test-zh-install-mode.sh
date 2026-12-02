@@ -83,14 +83,18 @@ fi
 printf '通过安装自动分流、恰当拒绝与显式更新入口验证。\n'
 
 online="$fixture/online"
-mkdir -p "$online/app" "$online/bundle/3x-ui-zh-lite"
+mkdir -p "$online/app" "$online/bundle/3x-ui-zh-lite" "$online/"{primary,fallback,custom}
 # Replace the marker directory and allow the unreadable-file fixture to force the sudo read.
 sed -e "s|/usr/local/x-ui|$online/app|g" \
+    -e "s| /tmp /var/tmp;| \"$online/primary\" \"$online/fallback\";|" \
     -e 's/\[\[ -r \$version_file \]\]/[[ -r $version_file \&\& ${TEST_VERSION_READABLE:-yes} == yes ]]/' \
     "$repo/install-online.sh" >"$online/installer.sh"
 cat >"$online/bundle/3x-ui-zh-lite/install.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'package %s\n' "$*" >>"$ONLINE_FIXTURE/trace"
+location=${BASH_SOURCE[0]%/*}
+location=${location%/*}
+printf '%s\n' "${location%/*}" >"$ONLINE_FIXTURE/unpack-base"
 printf '已进入安装包。\n'
 SH
 (cd "$online/bundle/3x-ui-zh-lite"; sha256sum install.sh >SHA256SUMS)
@@ -108,10 +112,12 @@ done
 case $1 in
     https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/packages/stable.txt)
         printf 'manifest\n' >>"$ONLINE_FIXTURE/trace"
-        cp "$ONLINE_FIXTURE/manifest" "$output" ;;
+        cat "$ONLINE_FIXTURE/manifest" ;;
     https://raw.githubusercontent.com/ForceMind/V-UI/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/packages/3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz)
         printf 'archive\n' >>"$ONLINE_FIXTURE/trace"
-        cp "$ONLINE_FIXTURE/package.tar.gz" "$output" ;;
+        cp "$ONLINE_FIXTURE/package.tar.gz" "$output"
+        location=${output%/*}
+        printf '%s\n' "${location%/*}" >"$ONLINE_FIXTURE/download-base" ;;
     *) exit 92 ;;
 esac
 SH
@@ -124,17 +130,36 @@ fi
 [[ $1 == bash ]] || exit 93
 exec "$@"
 SH
-chmod +x "$fixture/bin/curl" "$fixture/bin/sudo"
+cat >"$fixture/bin/df" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == -Pk && $2 == -- ]] || exit 94
+case $3 in
+    "$ONLINE_FIXTURE/primary")
+        free=${PRIMARY_KIB:-1048576}
+        if [[ -f $ONLINE_FIXTURE/download-base && $(<"$ONLINE_FIXTURE/download-base") == "$3" ]]; then
+            free=${PRIMARY_AFTER_DOWNLOAD_KIB:-$free}
+        fi ;;
+    "$ONLINE_FIXTURE/fallback") free=${FALLBACK_KIB:-1048576} ;;
+    "$ONLINE_FIXTURE/custom") free=${CUSTOM_KIB:-1048576} ;;
+    *) exit 95 ;;
+esac
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+printf 'test 5000000 0 %s 0%% %s\n' "$free" "$3"
+SH
+chmod +x "$fixture/bin/"{curl,sudo,df}
+unset TMPDIR
 
 : >"$online/trace"
 check 0 '已进入安装包' bash "$online/installer.sh"
 [[ $(<"$online/trace") == $'manifest\narchive\npackage ' ]]
+[[ $(<"$online/download-base") == "$online/primary" && $(<"$online/unpack-base") == "$online/primary" ]]
 
 printf 'v3.11.0-zh.10\n' >"$online/app/.zh-lite-version"
 for layout in native migrated; do
     if [[ $layout == migrated ]]; then touch "$online/app/.zh-lite-migration"; fi
     : >"$online/trace"
-    check 0 '已是当前渠道版本 v3.11.0-zh.10' bash "$online/installer.sh"
+    check 0 '已是当前渠道版本 v3.11.0-zh.10' env PRIMARY_KIB=0 FALLBACK_KIB=0 bash "$online/installer.sh"
     [[ $(<"$online/trace") == manifest ]]
 done
 
@@ -170,3 +195,27 @@ if [[ $host_os == Linux ]]; then
     [[ ! -s $online/trace ]]
 fi
 printf '通过公开入口自动更新、同版跳过下载与显式参数验证。\n'
+
+rm "$online/app/.zh-lite-version" "$online/download-base" "$online/unpack-base"
+: >"$online/trace"
+# The mocked 207 MiB /tmp can store the download, but its remaining space is too small for extraction.
+check 0 "改用 $online/fallback 解包" env PRIMARY_KIB=$((207 * 1024)) PRIMARY_AFTER_DOWNLOAD_KIB=7000 bash "$online/installer.sh"
+[[ $(<"$online/download-base") == "$online/primary" && $(<"$online/unpack-base") == "$online/fallback" ]]
+[[ $(<"$online/trace") == $'manifest\narchive\npackage ' ]]
+[[ -z $(find "$online/primary" "$online/fallback" -mindepth 1 -print -quit) ]]
+
+check 0 '已进入安装包' env TMPDIR="$online/custom" PRIMARY_KIB=0 FALLBACK_KIB=0 bash "$online/installer.sh"
+[[ $(<"$online/download-base") == "$online/custom" && $(<"$online/unpack-base") == "$online/custom" ]]
+
+check 0 '已进入安装包' env TMPDIR="$online/custom" CUSTOM_KIB=0 PRIMARY_KIB=0 bash "$online/installer.sh"
+[[ $(<"$online/download-base") == "$online/fallback" && $(<"$online/unpack-base") == "$online/fallback" ]]
+
+: >"$online/trace"
+check 1 '临时目录空间不足或不可写' env PRIMARY_KIB=0 FALLBACK_KIB=0 bash "$online/installer.sh"
+[[ $(<"$online/trace") == manifest ]]
+
+: >"$online/trace"
+check 1 '没有可写的临时目录能解包' env PRIMARY_AFTER_DOWNLOAD_KIB=0 FALLBACK_KIB=0 bash "$online/installer.sh"
+[[ $(<"$online/trace") == $'manifest\narchive' ]]
+[[ -z $(find "$online/primary" "$online/fallback" "$online/custom" -mindepth 1 -print -quit) ]]
+printf '通过临时目录回退、空间不足时退出及清理验证。\n'

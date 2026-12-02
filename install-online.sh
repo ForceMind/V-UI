@@ -4,6 +4,17 @@ umask 077
 
 die() { printf '在线安装错误：%s\n' "$*" >&2; exit 1; }
 
+make_work_dir() {
+    local required_kib=$1 base available
+    for base in "${TMPDIR:-}" /tmp /var/tmp; do
+        [[ -d $base && -w $base ]] || continue
+        available=$(LC_ALL=C df -Pk -- "$base" 2>/dev/null | awk 'NR == 2 {print $4}') || continue
+        [[ $available =~ ^[0-9]+$ ]] && (( available >= required_kib )) || continue
+        mktemp -d -- "$base/x-ui-zh.XXXXXXXX" 2>/dev/null && return 0
+    done
+    return 1
+}
+
 channel=stable
 mode=install
 verify_only=0
@@ -24,15 +35,15 @@ case ${1:-} in
 esac
 if [[ $mode == update && ${1:-} == --dev ]]; then channel=dev; shift; fi
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die '当前安装包适用于 Linux x86_64。'
-for program in curl sha256sum tar; do command -v "$program" >/dev/null || die "系统缺少 $program。"; done
+for program in curl sha256sum tar df awk mktemp gzip wc; do
+    command -v "$program" >/dev/null || die "系统缺少 $program。"
+done
 
 repo=https://raw.githubusercontent.com/ForceMind/V-UI
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
 fetch=(curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 3 --connect-timeout 15)
-"${fetch[@]}" --max-time 45 --max-filesize 256 --output "$work/release" "$repo/3x-ui-zh-lite/packages/$channel.txt" \
+release=$("${fetch[@]}" --max-time 45 --max-filesize 256 "$repo/3x-ui-zh-lite/packages/$channel.txt") \
     || die "暂时无法读取$([[ $channel == dev ]] && printf '开发版' || printf '稳定版')安装包清单。"
-IFS=' ' read -r version digest revision extra < "$work/release" || die '安装包清单格式错误。'
+IFS=' ' read -r version digest revision extra <<< "$release" || die '安装包清单格式错误。'
 [[ -z ${extra:-} && $version =~ $version_pattern && $digest =~ ^[0-9a-f]{64}$ && $revision =~ ^[0-9a-f]{40}$ ]] \
     || die '安装包清单中的版本、摘要或提交不合法。'
 
@@ -49,16 +60,29 @@ if [[ $mode == update && -f $version_file ]]; then
     fi
 fi
 
-file="3x-ui-${version}-linux-amd64.tar.gz"
+max_archive_bytes=104857600
+work=$(make_work_dir "$(( max_archive_bytes / 1024 ))") \
+    || die '临时目录空间不足或不可写。请检查 /tmp、/var/tmp 及自定义 TMPDIR。'
+unpack_dir=
+trap 'rm -rf -- "$work"; if [[ -n $unpack_dir ]]; then rm -rf -- "$unpack_dir"; fi' EXIT
+archive="$work/3x-ui-${version}-linux-amd64.tar.gz"
 printf '正在下载 3X-UI 中文版 %s。\n' "$version"
-"${fetch[@]}" --max-time 600 --max-filesize 104857600 --output "$work/$file" "$repo/$revision/packages/$file" \
+"${fetch[@]}" --max-time 600 --max-filesize "$max_archive_bytes" --output "$archive" "$repo/$revision/packages/${archive##*/}" \
     || die '安装包下载失败。'
-printf '%s  %s\n' "$digest" "$work/$file" | sha256sum --check --strict --quiet || die '安装包 SHA-256 校验失败。'
-tar -xzf "$work/$file" -C "$work" || die '解包失败。'
-path="$work/3x-ui-zh-lite/install.sh"
+printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --strict --quiet || die '安装包 SHA-256 校验失败。'
+unpacked_bytes=$(gzip -dc -- "$archive" | wc -c) || die '无法读取安装包的解压大小。'
+# Leave space for filesystem block rounding and directory metadata.
+required_kib=$(( (unpacked_bytes + 1023) / 1024 + 8192 ))
+unpack_dir=$(make_work_dir "$required_kib") \
+    || die "没有可写的临时目录能解包。解包至少需要 $(( (required_kib + 1023) / 1024 )) MiB 可用空间。"
+if [[ ${unpack_dir%/*} != "${work%/*}" ]]; then
+    printf '下载目录剩余空间不足或不可写，改用 %s 解包。\n' "${unpack_dir%/*}"
+fi
+tar -xzf "$archive" -C "$unpack_dir" || die '解包失败。'
+path="$unpack_dir/3x-ui-zh-lite/install.sh"
 if (( verify_only )); then
     [[ -s $path ]] || die '安装脚本未打入安装包。'
-    (cd "$work/3x-ui-zh-lite"; sha256sum --check --strict --quiet SHA256SUMS) || die '解包后的文件校验失败。'
+    (cd "$unpack_dir/3x-ui-zh-lite"; sha256sum --check --strict --quiet SHA256SUMS) || die '解包后的文件校验失败。'
     printf '安装包 %s 下载及校验通过。\n' "$version"
     exit 0
 fi
