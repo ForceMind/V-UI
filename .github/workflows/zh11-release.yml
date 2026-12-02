@@ -1,0 +1,225 @@
+name: 验收并发布 3X-UI 中文版 zh.11
+
+on:
+  push:
+    branches: [3x-ui-zh-lite]
+    paths:
+      - '.github/workflows/zh11-release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-zh11
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 验证在线安装分流、临时空间回退和错误拒绝
+        run: bash scripts/test-zh-install-mode.sh
+      - name: 验证证书依赖复用、吊销顺序和失败保护
+        run: bash scripts/test-zh-certificates.sh
+      - name: 从本轮源码构建待测安装包
+        run: |
+          set -euo pipefail
+          bash 制作安装包.sh "$RUNNER_TEMP/candidate"
+          package="$RUNNER_TEMP/candidate/3x-ui-v3.11.0-zh.11-linux-amd64.tar.gz"
+          tar -xOzf "$package" 3x-ui-zh-lite/install-online.sh | cmp - install-online.sh
+          for script in zh-ops.sh zh-helpers.sh; do
+            tar -xOzf "$package" "3x-ui-zh-lite/scripts/$script" | cmp - "scripts/$script"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-linux-amd64
+          path: ${{ runner.temp }}/candidate/
+          compression-level: 0
+          retention-days: 3
+
+  verify:
+    name: ${{ matrix.label || matrix.mode }} / ${{ matrix.old }}
+    runs-on: ubuntu-24.04
+    needs: package
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: migrate
+            old: '3.11.0'
+          - mode: migrate
+            old: '2.9.2'
+          - mode: rollback
+            old: '3.11.0'
+          - mode: rollback
+            old: '2.9.2'
+          - mode: fresh
+            old: '3.11.0'
+          - mode: fresh-bind
+            old: '3.11.0'
+          - mode: fresh-tls
+            old: '3.11.0'
+          - mode: fresh-tls-fallback
+            old: '3.11.0'
+          - mode: fresh
+            label: update-native
+            old: '3.11.0'
+            prior: true
+          - mode: migrate
+            label: update-migrated
+            old: '3.11.0'
+            prior: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-linux-amd64
+          path: ${{ runner.temp }}/candidate/
+      - name: 校验候选安装包并取得官方测试归档
+        env:
+          OLD_VERSION: ${{ matrix.old }}
+        run: |
+          cd "$RUNNER_TEMP/candidate"
+          sha256sum --check --strict -- *.sha256
+          curl --fail --location --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
+            --output "$RUNNER_TEMP/official.tar.gz" \
+            "https://github.com/MHSanaei/3x-ui/releases/download/v$OLD_VERSION/x-ui-linux-amd64.tar.gz"
+      - name: 在空白主机上运行真实服务
+        env:
+          OLD_VERSION: ${{ matrix.old }}
+          TEST_MODE: ${{ matrix.mode }}
+          HAS_PRIOR: ${{ matrix.prior || false }}
+        run: |
+          set -euo pipefail
+          prior=
+          if [[ $HAS_PRIOR == true ]]; then
+            prior="$RUNNER_TEMP/zh10.tar.gz"
+            curl -fLsS --retry 3 --max-time 300 --output "$prior" \
+              'https://raw.githubusercontent.com/ForceMind/V-UI/21775000c844efad2a0342dc98743bc082d007f1/packages/3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz'
+          fi
+          candidate="$RUNNER_TEMP/candidate/3x-ui-v$(cat internal/config/version)-linux-amd64.tar.gz"
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,ImageOS,RUNNER_TEMP,GITHUB_RUN_ID \
+            env XUI_CI_SYSTEMD_TEST=DISPOSABLE_GITHUB_RUNNER \
+            bash scripts/test-zh-systemd.sh "$TEST_MODE" "$candidate" "$RUNNER_TEMP/official.tar.gz" "$OLD_VERSION" "$prior"
+
+  publish:
+    if: github.repository == 'ForceMind/V-UI' && github.ref == 'refs/heads/3x-ui-zh-lite'
+    needs: [package, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-linux-amd64
+          path: ${{ runner.temp }}/accepted
+      - name: 上传同一个验收包并切换稳定入口
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=v3.11.0-zh.11
+          file=3x-ui-$version-linux-amd64.tar.gz
+          archive="$RUNNER_TEMP/accepted/$file"
+          raw=https://raw.githubusercontent.com/ForceMind/V-UI
+          ref=refs/heads/3x-ui-zh-lite
+          baseline='v3.11.0-zh.10 769d0b74c589b24188f20141b7b6e0ee1cefd55b58eaae47eb7ad4f66ed08b2a 21775000c844efad2a0342dc98743bc082d007f1'
+          hash() { sha256sum "$1" | cut -d' ' -f1; }
+          test "$(tar -xOzf "$archive" 3x-ui-zh-lite/SOURCE_COMMIT)" = "$GITHUB_SHA"
+          test "$(tar -xOzf "$archive" 3x-ui-zh-lite/VERSION)" = "$version"
+          (cd "$RUNNER_TEMP/accepted"; sha256sum --check --strict -- "$file.sha256")
+          digest=$(hash "$archive")
+          original_latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$original_latest" != "$version"
+
+          test "$(<packages/stable.txt)" = "$baseline"
+          git fetch --no-tags origin "$ref"
+          old_head=$(git rev-parse FETCH_HEAD)
+          if [[ $old_head != "$GITHUB_SHA" ]]; then
+            # A retry may resume a previously pushed archive, but never adopt unrelated work.
+            git merge-base --is-ancestor "$GITHUB_SHA" "$old_head"
+            test "$(git rev-list --count "$GITHUB_SHA..$old_head")" = 1
+            test "$(git diff --name-only "$GITHUB_SHA" "$old_head")" = "$(printf 'packages/%s\npackages/%s.sha256' "$file" "$file")"
+            git switch --detach "$old_head"
+            test "$(hash "packages/$file")" = "$digest"
+          else
+            install -m 0644 "$archive" "packages/$file"
+            install -m 0644 "$archive.sha256" "packages/$file.sha256"
+            git add -f -- "packages/$file"
+            git add -- "packages/$file.sha256"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m '保存已验收的 zh.11 稳定安装包'
+            git push origin "HEAD:$ref"
+          fi
+          package_commit=$(git rev-parse HEAD)
+          test "$(<packages/stable.txt)" = "$baseline"
+          fetch=(curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 --connect-timeout 15 --max-time 360)
+          "${fetch[@]}" --output "$RUNNER_TEMP/branch-download.tar.gz" "$raw/$package_commit/packages/$file"
+          test "$(hash "$RUNNER_TEMP/branch-download.tar.gz")" = "$digest"
+
+          tag_ref="refs/tags/$version"
+          tag_commit=$(git ls-remote --refs origin "$tag_ref" | cut -f1)
+          if [[ -z $tag_commit ]]; then
+            git tag "$version" "$GITHUB_SHA"
+            git push origin "$tag_ref"
+          else
+            test "$tag_commit" = "$GITHUB_SHA"
+          fi
+          cat >"$RUNNER_TEMP/zh11-notes.md" <<EOF
+          - 运维主菜单显示 BBR 状态，读取系统当前默认的 TCP 拥塞控制算法。
+          - 域名与 IP 证书签发复用已有系统依赖，缺少依赖时才安装。
+          - 临时目录空间不足时自动选择可写且空间充足的目录。
+          - 已测试原生安装和从原版接管的 zh.10 通过旧入口更新，并核对节点、客户端、账号和配置。
+          - 统一一键入口。空白机直接新装，受支持的原版 3.11.0 和 2.9.2 可自动备份并保留配置迁移。
+          - 已有中文版可执行 \`sudo x-ui 更新\`。安装包面向 Linux x86_64 和 systemd。
+          - [同一个包的验收运行]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+          EOF
+          if ! gh release view "$version" --json tagName >/dev/null 2>&1; then
+            gh release create "$version" --verify-tag --latest=false --draft \
+              --title "3X-UI 中文版 $version" --notes-file "$RUNNER_TEMP/zh11-notes.md" \
+              "$archive" "$archive.sha256"
+          fi
+          test "$(gh release view "$version" --json tagName --jq .tagName)" = "$version"
+          if [[ $(gh release view "$version" --json isDraft --jq .isDraft) == true ]]; then
+            gh release download "$version" --pattern "$file" --output "$RUNNER_TEMP/draft-download.tar.gz"
+            test "$(hash "$RUNNER_TEMP/draft-download.tar.gz")" = "$digest"
+            gh release edit "$version" --draft=false --latest=false
+          fi
+          "${fetch[@]}" --output "$RUNNER_TEMP/release-download.tar.gz" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$file"
+          test "$(hash "$RUNNER_TEMP/release-download.tar.gz")" = "$digest"
+          "${fetch[@]}" --output "$RUNNER_TEMP/release-checksum" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$version/$file.sha256"
+          cmp -s "$archive.sha256" "$RUNNER_TEMP/release-checksum"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$original_latest"
+
+          test "$(git ls-remote --heads origin "$ref" | cut -f1)" = "$package_commit"
+          printf '%s %s %s\n' "$version" "$digest" "$package_commit" > packages/stable.txt
+          git add -- packages/stable.txt
+          git diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m '将中文稳定一键安装切换到 zh.11'
+          git push origin "HEAD:$ref"
+          stable_commit=$(git rev-parse HEAD)
+          "${fetch[@]}" --output "$RUNNER_TEMP/public-stable.txt" "$raw/$stable_commit/packages/stable.txt"
+          cmp -s "$RUNNER_TEMP/public-stable.txt" packages/stable.txt
+          printf '稳定提交：%s\n安装包：%s\n原 V-UI 最新发布：%s\n' "$stable_commit" "$(<packages/stable.txt)" "$original_latest"

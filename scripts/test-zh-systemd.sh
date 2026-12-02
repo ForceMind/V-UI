@@ -217,10 +217,10 @@ version=$(<"$package/VERSION")
 [[ $version =~ ^v3\.11\.0-zh\.[1-9][0-9]*$ ]] || fail '中文包版本标记不符合目标版系。'
 prior_package=
 if [[ -n $prior_archive ]]; then
-    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == e4cc37a250f1658b1d26fb8c882c9d73cd0646e99622a2ecd8ecfc21889ff8ff ]] || fail '已发布的 zh.9 摘要不符。'
-    private '解压已发布的 zh.9' python3 "$work/extract.py" "$prior_archive" "$work/prior"
+    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == 769d0b74c589b24188f20141b7b6e0ee1cefd55b58eaae47eb7ad4f66ed08b2a ]] || fail '已发布的 zh.10 摘要不符。'
+    private '解压已发布的 zh.10' python3 "$work/extract.py" "$prior_archive" "$work/prior"
     prior_package="$work/prior/3x-ui-zh-lite"
-    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.9 && $version == v3.11.0-zh.10 ]] || fail '更新测试的起点或目标版本不符。'
+    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.10 && $version == v3.11.0-zh.11 ]] || fail '更新测试的起点或目标版本不符。'
 fi
 # 使用对应官方归档中的实际 unit；不自行拼造原版服务文件。
 official=$work/official/x-ui
@@ -821,9 +821,9 @@ original_cli_hash=$(sha256sum /usr/bin/x-ui 2>/dev/null | cut -d' ' -f1) || orig
 original_local_cli_hash=$(sha256sum /usr/local/bin/x-ui | cut -d' ' -f1)
 
 upgrade_through_installed_command() {
-    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.9 ]] || fail '更新前实际版本不是 zh.9。'
-    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.9 脚本。'
-    private '更新前的 zh.9 配置快照' python3 "$work/fixture.py" "$work" db-snapshot before-update-db.json
+    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.10 ]] || fail '更新前实际版本不是 zh.10。'
+    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.10 脚本。'
+    private '更新前的 zh.10 配置快照' python3 "$work/fixture.py" "$work" db-snapshot before-update-db.json
     local channel="$work/channel" revision digest
     revision=$(<"$package/SOURCE_COMMIT")
     [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail '更新包缺少有效的源码提交号。'
@@ -854,8 +854,8 @@ SH
     cmp -s /usr/local/x-ui/x-ui "$package/x-ui/x-ui" || fail '旧入口未安装待发布程序。'
     private '更新后的中文版配置快照' python3 "$work/fixture.py" "$work" db-snapshot after-update-db.json
     cmp -s "$work/before-update-db.json" "$work/after-update-db.json" || fail '更新前后的节点、账号、入站或面板配置不一致。'
-    pass '使用已安装 zh.9 的 x-ui 更新入口发现并安装 zh.10，下载由隔离镜像提供'
-    pass '按原记录 ID 确认 zh.9 更新前后的节点、账号、入站与面板配置相同'
+    pass '使用已安装 zh.10 的 x-ui 更新入口发现并安装 zh.11，下载由隔离镜像提供'
+    pass '按原记录 ID 确认 zh.10 更新前后的节点、账号、入站与面板配置相同'
 }
 
 case $mode in
@@ -870,7 +870,7 @@ case $mode in
         ;;
     migrate)
         if [[ -n $prior_package ]]; then
-            private '先接管到已发布的 zh.9' bash "$prior_package/install.sh"
+            private '先接管到已发布的 zh.10' bash "$prior_package/install.sh"
             systemctl stop x-ui.service
             upgrade_through_installed_command
             [[ $(systemctl show x-ui.service --property=ActiveState --value) == inactive ]] || fail '已停止的接管服务更新后被启动。'
@@ -958,12 +958,23 @@ pid=$(systemctl show x-ui.service --property=MainPID --value)
 pass '旧账号、端口路径、客户端及关系、流量计数、证书、资源与最终代理保真'
 if [[ $mode != rollback ]]; then
     cmp -s /usr/local/x-ui/zh-ops.sh "$package/scripts/zh-ops.sh" || fail '真实安装的运维菜单脚本与候选包不一致。'
+    algorithm=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)
+    case $algorithm in
+        bbr|bbr2|bbr3) expected_bbr=已启用 ;;
+        '') expected_bbr=无法读取 ;;
+        *) expected_bbr=未启用 ;;
+    esac
     private '读取安装后的运维菜单' bash -c \
         'printf "0\n" | LC_ALL=C timeout 30s script --quiet --return --command "test -t 0 && exec /usr/local/bin/x-ui" /dev/null'
-    python3 -I - "$work/读取安装后的运维菜单.log" <<'PY'
+    python3 -I - "$work/读取安装后的运维菜单.log" "$expected_bbr" <<'PY'
 import pathlib, re, sys, unicodedata
 output = pathlib.Path(sys.argv[1]).read_text()
 plain = re.sub(r'\x1b\[[0-9;]*m', '', output)
+lines = plain.splitlines()
+expected_bbr = f'BBR 状态： {sys.argv[2]}'
+if not any(line.startswith('Xray 状态： ') and lines[index + 1:index + 2] == [expected_bbr]
+           for index, line in enumerate(lines)):
+    sys.exit('安装后的菜单 BBR 状态与当前系统算法不符。')
 frame = [line for line in plain.splitlines() if line.startswith(('|', '+'))]
 items = [re.match(r'\|  ( ?[0-9]+)\. ', line) for line in frame]
 if len(frame) != 38 or [int(item[1]) for item in items if item] != list(range(29)):
@@ -976,6 +987,7 @@ if '\x1b[0;32m' not in output:
     sys.exit('安装后的菜单缺少颜色。')
 PY
     pass '从实际安装的 x-ui 读取 29 项中英文彩色菜单，边框均为 50 列'
+    pass "实际安装的运维主菜单与当前系统 BBR 状态一致：$expected_bbr"
 fi
 pass "$mode 模式的真实 systemd 集成测试"
 printf '验证范围：IPv4 本机 HTTPS、SQLite、真实 VLESS 环回代理；未验证外部节点连通性、PostgreSQL、公网证书或 IPv6。\n'
