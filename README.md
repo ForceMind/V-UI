@@ -6,7 +6,7 @@
 
 在线入口读取本分支的 `packages/stable.txt`，从清单指定的提交下载完整的同版本安装包并校验 SHA-256。入口使用服务器上的 Bash 和 curl。
 
-在线脚本会分别检查下载和解包所需的空间，依次尝试可写且空间充足的 `TMPDIR`、`/tmp` 和 `/var/tmp`。比如 `/tmp` 放得下压缩包但放不下解压文件时，脚本会自动换目录解包。退出时会清理本次的临时文件。
+公开在线入口会分别检查下载与解包所需的空间，按顺序在已设置的 `TMPDIR`、`/tmp` 和 `/var/tmp` 中选择可写且空间充足的目录。例如 `/tmp` 放得下压缩包但放不下解压文件时，会自动换目录解包。退出时会清理临时文件。如果提示临时空间不足，可用 `df -h /tmp /var/tmp /usr/local /var` 查看这些路径所在分区的余量。
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/install-online.sh)
@@ -49,6 +49,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 | 节点批量升级 | 主面板向选中的启用且在线节点发起面板软件更新，记录逐台受理或失败结果。节点自行选择发行渠道，官方节点使用官方渠道，中文版节点使用中文包。受理后的实际版本可在节点刷新后核对。 |
 
 自动签发失败时可继续用 SSH 登录，再从证书菜单重试。系统命令、ACME、Xray 等原始诊断由对应组件输出，部分上游细节提示仍保留原文。
+
+### 证书依赖与 BBR 状态
+
+- **证书依赖**。一键安装加 `--ssl` 会检查 `socat` 和 `crontab`，缺少时自动安装。`zh.10` 的运维菜单申请域名或 IP 证书时还会额外调用包管理器。中文分支源码已让这两条菜单入口复用一键安装的依赖检查，依赖齐全就直接进入签发流程。
+- **BBR 状态**。在 `zh.10` 可运行 `sysctl -n net.ipv4.tcp_congestion_control` 查看系统当前默认算法，返回 `bbr`、`bbr2` 或 `bbr3` 表示已启用。中文分支源码在主菜单的 Xray 状态下显示「已启用」「未启用」或「无法读取」。
 
 ## 本次精简
 
