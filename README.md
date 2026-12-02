@@ -1,6 +1,6 @@
 # 3X-UI 中文精简版
 
-基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.10`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.10)。
+基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.11`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.11)。
 
 ## 一条命令安装
 
@@ -52,8 +52,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ### 证书依赖与 BBR 状态
 
-- **证书依赖**。一键安装加 `--ssl` 会检查 `socat` 和 `crontab`，缺少时自动安装。`zh.10` 的运维菜单申请域名或 IP 证书时还会额外调用包管理器。中文分支源码已让这两条菜单入口复用一键安装的依赖检查，依赖齐全就直接进入签发流程。
-- **BBR 状态**。在 `zh.10` 可运行 `sysctl -n net.ipv4.tcp_congestion_control` 查看系统当前默认算法，返回 `bbr`、`bbr2` 或 `bbr3` 表示已启用。中文分支源码在主菜单的 Xray 状态下显示「已启用」「未启用」或「无法读取」。
+- **证书依赖**。一键安装加 `--ssl` 和运维菜单签发都使用同一套检查。已有 `socat` 和 `crontab` 时直接进入签发流程，缺依赖时自动安装。
+- **BBR 状态**。主菜单在 Xray 状态下显示「已启用」「未启用」或「无法读取」。也可用 `sysctl -n net.ipv4.tcp_congestion_control` 查看系统当前默认算法，返回 `bbr`、`bbr2` 或 `bbr3` 表示已启用。
 
 ## 本次精简
 
@@ -63,11 +63,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ## 离线安装或更新
 
-传输同一版本的完整安装包与 `.sha256` 到目标服务器。以 `zh.10` 为例：
+传输同一版本的完整安装包与 `.sha256` 到目标服务器。以下命令用于 `zh.11`。
 
 ```bash
-sha256sum -c 3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz.sha256
-tar -xzf 3x-ui-v3.11.0-zh.10-linux-amd64.tar.gz
+sha256sum -c 3x-ui-v3.11.0-zh.11-linux-amd64.tar.gz.sha256
+tar -xzf 3x-ui-v3.11.0-zh.11-linux-amd64.tar.gz
 cd 3x-ui-zh-lite
 sudo bash install.sh
 ```
@@ -154,9 +154,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 一键安装 `--ssl` 和运维菜单签发共用证书依赖检查。域名与 IP 签发删除了重复的包管理器调用，已有 `socat` 和 `crontab` 时直接继续。本地证书回归测试验证了依赖齐全时跳过 Apt、首次缺依赖时只安装一次，以及软件源刷新失败时停止签发准备。稳定安装包版本沿用 `zh.10`。
 
-### 中文稳定版 zh.11 验收计划
+### 中文稳定版 zh.11
 
-将临时目录回退、主菜单 BBR 状态和证书依赖复用打入同一个 Linux amd64 包。先验收隔离脚本、新装与证书、原版迁移和回退，以及原生和接管版 `zh.10` 通过已有 `x-ui 更新` 保留节点、账号、证书和面板配置。验证通过后，同一个包写入中文分支和独立 GitHub Release，再切换公开一键入口并清理一次性工作流。当前稳定入口指向 `zh.10`。
+源码提交 `1d014d290cef0bf5a3870018731c2e0b517528df` 将临时目录回退、主菜单 BBR 状态和证书依赖复用打入同一个 Linux amd64 包。这个包通过了隔离脚本测试和 10 项 Ubuntu 实装验证，覆盖空白机新装、证书、原版迁移与故障回退。原生和接管版 `zh.10` 均用已安装的 `x-ui 更新` 升级，原节点、账号、证书与面板配置对照一致，并通过真实 VLESS 环回连接。中文分支归档与公开 Release 的 SHA-256 一致，稳定清单已指向同一个包。一次性工作流随本记录移除。[验收和发布](https://github.com/ForceMind/V-UI/actions/runs/46884472853) · [zh.11 Release](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.11)
 
 ### 流量统计优化候选
 
