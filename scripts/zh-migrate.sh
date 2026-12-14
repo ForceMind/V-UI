@@ -35,10 +35,10 @@ def inspect_archive(root, expected=None):
     owned = set()
     for path in [root, *root.rglob('*')]:
         st = path.lstat()
-        if path.name.startswith('.zh-lite-') or st.st_mode & 0o6022:
-            reject('原版目录含不安全的权限或接管标记：' + str(path))
         if not (stat.S_ISDIR(st.st_mode) or (stat.S_ISREG(st.st_mode) and st.st_nlink == 1)):
             reject('原版目录含链接或特殊文件：' + str(path))
+        if path.name.startswith('.zh-lite-') or st.st_mode & 0o6022:
+            reject('原版目录含不安全的权限或接管标记：' + str(path))
         if st.st_uid:
             if (st.st_uid, st.st_gid) != (1001, 1001):
                 reject('原版文件属主不受支持：' + str(path))
@@ -50,7 +50,10 @@ def inspect_archive(root, expected=None):
     panel_hash = file_hash(panel)
     for release in ('3.11.0', '2.9.2'):
         manifest = pathlib.Path(sys.argv[3])/('official-' + release + '.sha256')
-        hashes = {line[68:]: line[:64] for line in manifest.read_text().splitlines()}
+        hashes = {}
+        for line in manifest.read_text().splitlines():
+            digest, name = line.split('  ./', 1)
+            hashes[name] = digest
         if hashes.get('x-ui') == panel_hash:
             break
     else:

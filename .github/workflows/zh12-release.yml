@@ -5,6 +5,8 @@ on:
     branches: [3x-ui-zh-lite]
     paths:
       - '.github/workflows/zh12-release.yml'
+      - 'scripts/zh-migrate.sh'
+      - 'scripts/test-zh-systemd.sh'
 
 permissions:
   contents: read
