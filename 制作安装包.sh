@@ -33,6 +33,17 @@ CGO_ENABLED=1 go build -trimpath -tags 'netgo osusergo' -ldflags '-s -w -linkmod
 bundle="$work/3x-ui-zh-lite"
 mkdir -p -- "$bundle"
 tar -xzf "$upstream" -C "$bundle" x-ui/bin
+legacy="$work/legacy.tar.gz"
+curl -fsSL --retry 3 --max-time 300 -o "$legacy" \
+    https://github.com/MHSanaei/3x-ui/releases/download/v2.9.2/x-ui-linux-amd64.tar.gz
+printf '%s  %s\n' ca93c552ea4ddb8d0940932f79d0c0f1ad864f93f1f49bce34b9c9a348936693 "$legacy" | sha256sum -c --quiet
+for release in 3.11.0 2.9.2; do
+    archive=$upstream
+    if [[ $release == 2.9.2 ]]; then archive=$legacy; fi
+    mkdir "$work/$release"
+    tar -xzf "$archive" -C "$work/$release" x-ui
+    (cd "$work/$release/x-ui"; find . -type f -print0 | xargs -0 sha256sum) > "$bundle/official-$release.sha256"
+done
 install -m 0755 "$work/x-ui" "$bundle/x-ui/x-ui"
 install -m 0755 install.sh install-online.sh update.sh x-ui.sh "$bundle"
 install -m 0644 x-ui.service LICENSE README.md "$bundle"

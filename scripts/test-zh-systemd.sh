@@ -217,10 +217,10 @@ version=$(<"$package/VERSION")
 [[ $version =~ ^v3\.11\.0-zh\.[1-9][0-9]*$ ]] || fail '中文包版本标记不符合目标版系。'
 prior_package=
 if [[ -n $prior_archive ]]; then
-    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == 769d0b74c589b24188f20141b7b6e0ee1cefd55b58eaae47eb7ad4f66ed08b2a ]] || fail '已发布的 zh.10 摘要不符。'
-    private '解压已发布的 zh.10' python3 "$work/extract.py" "$prior_archive" "$work/prior"
+    [[ $(sha256sum "$prior_archive" | cut -d' ' -f1) == 2fb17634ce4a21c0c52aca08fbaec3adbd5020864964047d0c6f74b823df3c7f ]] || fail '已发布的 zh.11 摘要不符。'
+    private '解压已发布的 zh.11' python3 "$work/extract.py" "$prior_archive" "$work/prior"
     prior_package="$work/prior/3x-ui-zh-lite"
-    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.10 && $version == v3.11.0-zh.11 ]] || fail '更新测试的起点或目标版本不符。'
+    [[ $(<"$prior_package/VERSION") == v3.11.0-zh.11 && $version == v3.11.0-zh.12 ]] || fail '更新测试的起点或目标版本不符。'
 fi
 # 使用对应官方归档中的实际 unit；不自行拼造原版服务文件。
 official=$work/official/x-ui
@@ -812,6 +812,24 @@ for path in sorted(paths):
 (work/output).write_text(json.dumps(rows,sort_keys=True))
 PY
 }
+archive_owner=0
+if [[ ( $mode == migrate || $mode == rollback ) && -z $prior_package ]]; then
+    archive_owner=1
+    cd_app=/usr/local/x-ui
+    chown 1001:1001 "$cd_app" "$cd_app/x-ui" "$cd_app/bin" "$cd_app/bin/xray-linux-amd64" "$cd_app/x-ui.sh"
+    original_pid=$(systemctl show x-ui.service --property=MainPID --value)
+    ln -s /etc/x-ui/x-ui.db "$cd_app/unsafe-link"
+    if bash "$package/install.sh" >"$work/link.log" 2>&1; then fail '符号链接未被拒绝。'; fi
+    grep -Fq '链接或特殊文件' "$work/link.log" || fail '未触发链接检查。'
+    rm "$cd_app/unsafe-link"
+    printf 'modified' > "$cd_app/unverified"
+    chown 1001:1001 "$cd_app/unverified"
+    if bash "$package/install.sh" >"$work/owner.log" 2>&1; then fail '未验证文件被接管。'; fi
+    grep -Fq '原版文件校验失败' "$work/owner.log" || fail '未触发文件检查。'
+    rm "$cd_app/unverified"
+    [[ $(systemctl show x-ui.service --property=MainPID --value) == "$original_pid" ]] || fail '拒绝时原服务被重启。'
+    pass '拒绝链接和非官方属主文件，原服务持续运行'
+fi
 private '原服务证书资源清单' manifest before-files.json
 original_binary_hash=$(sha256sum /usr/local/x-ui/x-ui | cut -d' ' -f1)
 original_core_hash=$(sha256sum /usr/local/x-ui/bin/xray-linux-amd64 | cut -d' ' -f1)
@@ -821,9 +839,9 @@ original_cli_hash=$(sha256sum /usr/bin/x-ui 2>/dev/null | cut -d' ' -f1) || orig
 original_local_cli_hash=$(sha256sum /usr/local/bin/x-ui | cut -d' ' -f1)
 
 upgrade_through_installed_command() {
-    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.10 ]] || fail '更新前实际版本不是 zh.10。'
-    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.10 脚本。'
-    private '更新前的 zh.10 配置快照' python3 "$work/fixture.py" "$work" db-snapshot before-update-db.json
+    [[ $(</usr/local/x-ui/.zh-lite-version) == v3.11.0-zh.11 ]] || fail '更新前实际版本不是 zh.11。'
+    cmp -s /usr/local/x-ui/install-online.sh "$prior_package/install-online.sh" || fail '更新入口未使用已发布的 zh.11 脚本。'
+    private '更新前的 zh.11 配置快照' python3 "$work/fixture.py" "$work" db-snapshot before-update-db.json
     local channel="$work/channel" revision digest
     revision=$(<"$package/SOURCE_COMMIT")
     [[ $revision =~ ^[0-9a-f]{40}$ ]] || fail '更新包缺少有效的源码提交号。'
@@ -839,7 +857,7 @@ while (( $# > 1 )); do
 done
 case $1 in
     https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite/packages/stable.txt)
-        printf 'manifest\n' >>"$CI_ZH_CHANNEL/requests"; cp -- "$CI_ZH_CHANNEL/stable.txt" "$output" ;;
+        printf 'manifest\n' >>"$CI_ZH_CHANNEL/requests"; cat "$CI_ZH_CHANNEL/stable.txt" ;;
     "$CI_ZH_ARCHIVE_URL")
         printf 'archive\n' >>"$CI_ZH_CHANNEL/requests"; cp -- "$CI_ZH_ARCHIVE" "$output" ;;
     *) exec /usr/bin/curl "${args[@]}" ;;
@@ -854,8 +872,8 @@ SH
     cmp -s /usr/local/x-ui/x-ui "$package/x-ui/x-ui" || fail '旧入口未安装待发布程序。'
     private '更新后的中文版配置快照' python3 "$work/fixture.py" "$work" db-snapshot after-update-db.json
     cmp -s "$work/before-update-db.json" "$work/after-update-db.json" || fail '更新前后的节点、账号、入站或面板配置不一致。'
-    pass '使用已安装 zh.10 的 x-ui 更新入口发现并安装 zh.11，下载由隔离镜像提供'
-    pass '按原记录 ID 确认 zh.10 更新前后的节点、账号、入站与面板配置相同'
+    pass '使用已安装 zh.11 的 x-ui 更新入口发现并安装 zh.12，下载由隔离镜像提供'
+    pass '按原记录 ID 确认 zh.11 更新前后的节点、账号、入站与面板配置相同'
 }
 
 case $mode in
@@ -870,7 +888,7 @@ case $mode in
         ;;
     migrate)
         if [[ -n $prior_package ]]; then
-            private '先接管到已发布的 zh.10' bash "$prior_package/install.sh"
+            private '先接管到已发布的 zh.11' bash "$prior_package/install.sh"
             systemctl stop x-ui.service
             upgrade_through_installed_command
             [[ $(systemctl show x-ui.service --property=ActiveState --value) == inactive ]] || fail '已停止的接管服务更新后被启动。'
@@ -935,6 +953,14 @@ SH
         ;;
 esac
 
+if (( archive_owner )); then
+    owner=0:0
+    if [[ $mode == rollback ]]; then owner=1001:1001; fi
+    for item in "$cd_app" "$cd_app/x-ui" "$cd_app/bin" "$cd_app/bin/xray-linux-amd64" "$cd_app/x-ui.sh"; do
+        [[ $(stat -c '%u:%g' "$item") == "$owner" ]] || fail '迁移或回退后的程序属主不符。'
+    done
+    pass "原版目录与程序 1001:1001 处理结果为 $owner"
+fi
 stage='比较保真结果'
 private '当前数据库保真快照' python3 "$work/fixture.py" "$work" db-snapshot after-db.json
 private '核对原客户端流量计数' python3 "$work/fixture.py" "$work" traffic-check

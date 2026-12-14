@@ -3,11 +3,12 @@
 # Existing units, service credentials and configuration remain authoritative.
 
 migration_inspect() {
-    python3 -I - "$app" "${1:-migrate}" <<'PY'
-import json, os, pathlib, pwd, re, shlex, stat, subprocess, sys
+    python3 -I - "$app" "${1:-migrate}" "${package:-}" "${2:-}" "${3:-}" <<'PY'
+import hashlib, json, os, pathlib, pwd, re, shlex, stat, subprocess, sys
 
 app = pathlib.Path(sys.argv[1])
 runtime = len(sys.argv) > 2 and sys.argv[2] == 'runtime'
+archive_paths = set()
 def reject(message):
     sys.exit('迁移预检失败：' + message)
 def show(name):
@@ -16,13 +17,62 @@ def trusted(path, directory=False):
     p = pathlib.Path(path)
     for item in [p, *p.parents]:
         st = item.lstat()
-        if stat.S_ISLNK(st.st_mode) or st.st_uid != 0 or st.st_mode & 0o022:
+        if stat.S_ISLNK(st.st_mode) or (st.st_uid != 0 and item not in archive_paths) or st.st_mode & 0o022:
             reject('路径必须由 root 独占管理且不能经过符号链接：' + str(item))
     if directory and not p.is_dir():
         reject('目录不存在：' + str(p))
     return p
 
+def file_hash(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+def inspect_archive(root, expected=None):
+    # Only verified upstream files may inherit the release builder's numeric ID.
+    owned = set()
+    for path in [root, *root.rglob('*')]:
+        st = path.lstat()
+        if path.name.startswith('.zh-lite-') or st.st_mode & 0o6022:
+            reject('原版目录含不安全的权限或接管标记：' + str(path))
+        if not (stat.S_ISDIR(st.st_mode) or (stat.S_ISREG(st.st_mode) and st.st_nlink == 1)):
+            reject('原版目录含链接或特殊文件：' + str(path))
+        if st.st_uid:
+            if (st.st_uid, st.st_gid) != (1001, 1001):
+                reject('原版文件属主不受支持：' + str(path))
+            owned.add(path)
+    panel = root/'x-ui'
+    core = root/'bin/xray-linux-amd64'
+    if not panel.is_file() or not core.is_file():
+        reject('原版面板或核心文件缺失。')
+    panel_hash = file_hash(panel)
+    for release in ('3.11.0', '2.9.2'):
+        manifest = pathlib.Path(sys.argv[3])/('official-' + release + '.sha256')
+        hashes = {line[68:]: line[:64] for line in manifest.read_text().splitlines()}
+        if hashes.get('x-ui') == panel_hash:
+            break
+    else:
+        reject('原版面板摘要不匹配，无法自动处理属主。')
+    if expected and release != expected:
+        reject('迁移副本的原版版本发生变化。')
+    for path in owned | {core}:
+        if path in (root, root/'bin'):
+            continue
+        if not path.is_file() or hashes.get(str(path.relative_to(root))) != file_hash(path):
+            reject('原版文件校验失败，无法自动处理属主：' + str(path))
+    if expected:
+        for path in owned:
+            os.chown(path, 0, 0, follow_symlinks=False)
+    else:
+        archive_paths.update(owned)
+    return release
+
 try:
+    if sys.argv[2] == 'normalize':
+        inspect_archive(pathlib.Path(sys.argv[4]), sys.argv[5])
+        sys.exit(0)
     if show('LoadState') != 'loaded' or show('User') not in ('', 'root') or show('Group') not in ('', 'root'):
         reject('仅接管已加载、使用 root 身份的原版 systemd 服务；不会自动更改现有身份。')
     for prop in ('RootDirectory', 'RootImage', 'BindPaths', 'BindReadOnlyPaths', 'TemporaryFileSystem', 'ExecStartPre', 'ExecStartPost', 'ExecStop', 'ExecStopPost', 'EnvironmentDirectories', 'PAMName'):
@@ -32,13 +82,19 @@ try:
     start = show('ExecStart')
     if not re.fullmatch(r'\{ path=/usr/local/x-ui/x-ui ; argv\[\]=/usr/local/x-ui/x-ui(?: run)? ; ignore_errors=no ; .*\}', start):
         reject('ExecStart 不是支持的原版二进制直接启动布局。')
+    archive_version = ''
+    if not runtime and app.lstat().st_uid == 1001:
+        trusted(app.parent, True)
+        if not stat.S_ISDIR(app.lstat().st_mode):
+            reject('原版安装目录不能是符号链接。')
+        archive_version = inspect_archive(app)
     trusted(app, True)
     executable = trusted(app/'x-ui')
     if not executable.is_file() or executable.stat().st_nlink != 1:
         reject('面板程序必须是独立普通文件。')
     marker = app/'.zh-lite-migration'
-    observed = ''
-    if not runtime:
+    observed = archive_version
+    if not runtime and not archive_version:
         nobody = pwd.getpwnam('nobody')
         observed = subprocess.run(['setpriv', '--reuid='+str(nobody.pw_uid), '--regid='+str(nobody.pw_gid), '--clear-groups', '--no-new-privs', 'env', '-i', 'PATH=/usr/bin:/bin', str(app/'x-ui'), '-v'], cwd='/', text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=True).stdout.strip()
         if observed.startswith('v'): observed = observed[1:]
@@ -215,7 +271,7 @@ try:
     if not runtime and pathlib.Path('/etc/systemd/system/x-ui-zh-update.path').exists():
         reject('存在其他中文更新监听，无法保证迁移互斥。')
     state = {'environment': {k:v for k,v in env.items() if k.startswith('XUI_') or k == 'NODE_TOKEN_ENCRYPTION'}, 'database': db, 'database_kind': 'postgres' if kind in ('postgres', 'postgresql', 'pg') else 'sqlite', 'was_active': active == 'active', 'unit': str(fragment), 'cli_existed': cli.exists(), 'upstream_cli_existed': upstream_cli.exists(), 'config_files': sorted(set([str(fragment), *dropins, *extra_configs, *(p for p, _ in entries if pathlib.Path(p).exists())]))}
-    state.update(source_version=source_version, legacy_upgrade=legacy_original, needs_workdir=legacy_no_workdir)
+    state.update(source_version=source_version, legacy_upgrade=legacy_original, needs_workdir=legacy_no_workdir, archive_version=archive_version)
     if runtime: state['service_environment'] = env
     print(json.dumps(state, ensure_ascii=True))
 except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -230,6 +286,8 @@ migrate_existing() (
         command -v "$program" >/dev/null || die "迁移需要 $program，请先安装此依赖。"
     done
     info=$(migration_inspect) || die '原安装预检未通过；未停止或替换服务。'
+    local archive_version
+    archive_version=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["archive_version"])' <<< "$info")
     # Environment snapshots can contain encryption keys; never put them in process argv.
     db_dir=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["database"])' <<< "$info")
     was_active=$(python3 -I -c 'import json,sys; print(int(json.load(sys.stdin)["was_active"]))' <<< "$info")
@@ -356,7 +414,11 @@ if not db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
 db.close()
 PY
     if (( legacy_upgrade )); then migration_upgrade_check "$stage" "$package/x-ui/x-ui" || die '2.9.2 数据升级校验未通过；未替换原程序和数据库。'; fi
-    cp -a -- "$app" "$stage/program"
+    cp -a -- "$backup/app" "$stage/program"
+    if [[ -n $archive_version ]]; then
+        migration_inspect normalize "$stage/program" "$archive_version" || die '原版副本校验失败。'
+        printf '已在迁移副本中修正官方程序属主，原安装已备份。\n'
+    fi
     # Preserve every original resource; replace only the verified release executable and Chinese tools.
     rm -f -- "$stage/program/install-online.sh" "$stage/program/zh-ops.sh" "$stage/program/zh-helpers.sh" "$stage/program/zh-update-request.sh" "$stage/program/zh-migrate.sh" \
         "$stage/program/.zh-lite-migration" "$stage/program/.zh-lite-version" "$stage/program/.zh-lite-migration-env.json" "$stage/program/.zh-lite-source-version"
