@@ -1,6 +1,6 @@
 # 3X-UI 中文精简版
 
-基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.11`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.11)。
+基于 [3X-UI v3.11.0](https://github.com/MHSanaei/3x-ui/releases/tag/v3.11.0)。管理员面板、安装入口和主要运维菜单使用简体中文。安装包面向使用 systemd 的 Linux x86_64 主机。当前稳定版为 [`v3.11.0-zh.12`](https://github.com/ForceMind/V-UI/releases/tag/v3.11.0-zh.12)。
 
 ## 一条命令安装
 
@@ -63,11 +63,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ## 离线安装或更新
 
-传输同一版本的完整安装包与 `.sha256` 到目标服务器。以下命令用于 `zh.11`。
+传输同一版本的完整安装包与 `.sha256` 到目标服务器。以下命令用于 `zh.12`。
 
 ```bash
-sha256sum -c 3x-ui-v3.11.0-zh.11-linux-amd64.tar.gz.sha256
-tar -xzf 3x-ui-v3.11.0-zh.11-linux-amd64.tar.gz
+sha256sum -c 3x-ui-v3.11.0-zh.12-linux-amd64.tar.gz.sha256
+tar -xzf 3x-ui-v3.11.0-zh.12-linux-amd64.tar.gz
 cd 3x-ui-zh-lite
 sudo bash install.sh
 ```
@@ -160,7 +160,9 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ForceMind/V-UI/3x-ui-zh-lite
 
 ### zh.12 原版安装目录兼容
 
-针对官方归档保留的 `1001:1001` 属主，安装器使用随包的官方文件摘要校验面板、核心和待修正文件，在备份后的迁移副本中修正属主。数据库、服务单元和环境文件仍按原规则检查。验收覆盖两版原版安装的迁移、拒绝异常文件、故障恢复以及已有中文版更新。
+针对官方归档保留的 `1001:1001` 属主，安装器使用随包的官方文件摘要校验面板、核心和待修正文件，在备份后的迁移副本中修正属主。数据库、服务单元和环境文件仍按原规则检查。原版 `3.11.0` 和 `2.9.2` 的标准安装可直接使用本文的一键命令。文件校验不通过时会在停服前退出，请按报错核对文件来源。
+
+源码 `bee3831bcbfb2050811f911f699ba9f5ed0020ad` 已通过 Ubuntu 实装验收。两版均验证了 `1001:1001` 迁移、异常链接与未知文件拒绝、故障回退恢复原属主、原账号和客户端连接。`3.11.0` 另核对集群节点，`2.9.2` 没有此功能。原生和接管版 `zh.11` 更新均已通过。中文稳定清单已切换到同一验收包，一次性发布工作流随本记录移除。[验收与发布](https://github.com/ForceMind/V-UI/actions/runs/49228033110)
 
 ### 流量统计优化候选
 
