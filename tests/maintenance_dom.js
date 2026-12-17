@@ -41,6 +41,23 @@ async function admin() {
 (async()=>{
     const secret='vui_mg_'+'A'.repeat(43),session='vui_ms_'+'B'.repeat(43);
     {
+        const h=await admin();
+        h.el('maintenance-actions').buttons.find(b=>b.dataset.task==='status').fire();await flush();
+        await h.reply({services:{'v-ui.service':'active'}});
+        assert.equal(h.requests.at(-1).url,'/api/proxy/capabilities');
+        await h.reply({cores:{xray:{identity_state:'verified'},'sing-box':{identity_state:secret}}});
+        assert.deepEqual(JSON.parse(h.requests.at(-1).options.body),{action:'status'});
+        const row={id:'9'.repeat(32),action:'status',state:'succeeded',
+            result:{diagnostics:{dns:'dual',listener:'listening',tls:'verified',login:'pending',firewall:secret}}};
+        await h.reply(row,202);await h.reply([row]);
+        const result=h.el('maintenance-tasks').children[0].children.map(n=>n.textContent).join(' ');
+        assert(result.includes('维护中')&&result.includes('公网未验证')&&result.includes('IPv6'));
+        assert(!result.includes(secret));
+        assert(h.el('maintenance-installation').textContent.includes('xray 已核对'));
+        assert(!h.el('maintenance-installation').textContent.includes(secret));
+        h.event('pagehide');
+    }
+    {
         let mounts=0;
         const h=boot('#grant='+secret,{operations:{mount(){mounts++;return {destroy(){}}}}});
         await h.reply({token:session,scopes:['diagnose','core_read'],expires_at:1900000000});

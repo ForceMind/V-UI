@@ -1220,7 +1220,7 @@ def local_tcp_listener(port):
     return False if readable else None
 
 
-def local_panel_tls(config, *, require_login=False):
+def local_panel_tls(config, *, require_login=False, report=None):
     """Check local panel TLS with system CA and hostname validation enabled."""
     context = ssl.create_default_context()
     port = config.get('port')
@@ -1238,6 +1238,8 @@ def local_panel_tls(config, *, require_login=False):
     try:
         with socket.create_connection((host, port), timeout=3) as connection:
             with context.wrap_socket(connection, server_hostname=domain) as tls:
+                if report is not None:
+                    report['tls'] = 'verified'
                 if require_login:
                     tls.sendall(('GET /login HTTP/1.1\r\nHost: '+domain+':'+str(port)
                                  +'\r\nConnection: close\r\n\r\n').encode('ascii'))
@@ -1254,16 +1256,45 @@ def local_panel_tls(config, *, require_login=False):
                     if not separator or not re.fullmatch(rb'HTTP/1\.[01] [0-9]{3}(?: [^\r\n]*)?', line):
                         return 'unknown（面板 HTTP 响应无效）'
                     status = line.split()[1]
+                    if report is not None:
+                        report['login'] = {b'200': 'ready', b'503': 'pending'}.get(status, 'unexpected')
                     if status == b'503': return 'pending（面板仍在维护）'
                     if status != b'200': return 'unknown（面板登录页未就绪）'
                 return 'ready（本机握手、系统 CA 与域名校验通过）'
     except ssl.SSLCertVerificationError:
+        if report is not None:
+            report['tls'] = 'rejected'
         return 'unknown（本机系统 CA 或域名校验未通过）'
     except (OSError, ssl.SSLError):
         return 'unknown（本机 TLS 握手未完成）'
 
 
-def network_diagnostics(cancelled=None):
+def panel_resolution(domain, cancelled=None):
+    """Bound system resolution in an isolated child. Never return addresses."""
+    if not isinstance(domain, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', domain):
+        return 'unknown'
+    # Unspecified family and no AI_ADDRCONFIG: check both record families
+    # even if the host has no usable IPv6 route. This is not a public probe.
+    probe = (
+        "import socket, sys\n"
+        "try:\n"
+        " rows=socket.getaddrinfo(sys.argv[1],None,0,socket.SOCK_STREAM)\n"
+        "except socket.gaierror as exc:\n"
+        " print('missing' if exc.errno==socket.EAI_NONAME else 'unknown')\n"
+        "else:\n"
+        " families={row[0] for row in rows}\n"
+        " print({(True,True):'dual',(True,False):'ipv4',(False,True):'ipv6'}"
+        ".get((socket.AF_INET in families,socket.AF_INET6 in families),'unknown'))\n"
+    )
+    try:
+        code, raw = run_command([str(PYTHON), '-B', '-I', '-S', '-c', probe, domain], cancelled, timeout=4)
+    except (OSError, Refused, subprocess.SubprocessError):
+        return 'unknown'
+    return {b'dual': 'dual', b'ipv4': 'ipv4', b'ipv6': 'ipv6',
+            b'missing': 'missing'}.get(raw.strip(), 'unknown') if code == 0 else 'unknown'
+
+
+def network_diagnostics(cancelled=None, *, report=None):
     firewall, config = network_context(cancelled)
     port = config.get('port')
     if type(port) is not int or not 1 <= port <= 65535:
@@ -1271,17 +1302,42 @@ def network_diagnostics(cancelled=None):
     http01_enabled = config.get('http01_enabled', True)
     if type(http01_enabled) is not bool:
         raise Refused('invalid HTTP-01 service configuration')
-    info = firewall.detect()
-    lines = ['网络/防火墙诊断（只读）', '本机规则后端：' + info['backend']]
+    checks = {'dns': panel_resolution(config.get('domain'), cancelled), 'tls': 'unknown',
+              'login': 'unknown', 'public': 'unverified'}
+    resolve = {'dual': 'IPv4 和 IPv6', 'ipv4': '仅 IPv4', 'ipv6': '仅 IPv6',
+               'missing': '无记录，请核对 A / AAAA', 'unknown': '未确认，请检查系统解析器'}
+    try:
+        info = firewall.detect()
+    except (OSError, Refused, subprocess.SubprocessError):
+        info = None
+    lines = ['网络/防火墙诊断（只读）', '面板域名 · 本机解析：' + resolve[checks['dns']],
+             '本机规则后端：' + (info['backend'] if info else 'unknown')]
     if not http01_enabled:
         lines.append('HTTP-01：未启用；当前安装无需为证书验证开放 80/tcp。')
     for number in sorted({port} | ({80} if http01_enabled else set())):
-        status = firewall.port_open(info, number)
+        try:
+            status = firewall.port_open(info, number) if info else None
+        except (OSError, Refused, subprocess.SubprocessError):
+            status = None
         label = 'allowed' if status is True else 'blocked' if status is False else 'unknown'
         listener = local_tcp_listener(number)
         listening = 'listening' if listener is True else 'not-listening' if listener is False else 'unknown'
         lines.append(str(number) + '/tcp：本机规则 ' + label + '；本机监听 ' + listening)
-    lines.extend(['面板 TLS：' + local_panel_tls(config),
+        if number == port:
+            checks.update(firewall=label, listener=listening)
+    if checks['listener'] == 'not-listening':
+        lines.append('面板端口未监听，使用菜单 1 查看服务。')
+    if checks['firewall'] == 'blocked':
+        lines.append('本机规则未放行，请核对后使用菜单 11。')
+    local_panel_tls(config, require_login=True, report=checks)
+    tls = {'verified': '系统 CA 与域名通过', 'rejected': '证书验证失败，请核对证书与域名',
+           'unknown': '未确认，请核对监听和证书'}
+    login = {'ready': 'HTTP 200', 'pending': '维护中，稍后重试', 'unexpected': '响应异常，请查服务日志',
+             'unknown': '未确认，请先检查监听与 TLS'}
+    if report is not None:
+        report.update(checks)
+    lines.extend(['面板 TLS：' + tls[checks['tls']], '本机登录页：' + login[checks['login']],
+                  '核心运行身份请在远程维护中读取；处理后用菜单 10 复查。',
                   '云规则与公网入站：unknown；本机规则、监听或本机 TLS 成功不能证明外部可达。',
                   '节点端口按实际创建的节点核对；默认声明端口不代表节点已创建。'])
     return lines

@@ -7,7 +7,7 @@
 | 顺序 | 交付 | 完成条件 |
 | --- | --- | --- |
 | 1 | v0.4.29 维护链接复用 | 冻结产品后，仅更新路线图、发行策略和发布说明。准确主线通过九组 Actions、同轮新装和 14 个公开旧版升级、四目标同源校验。发布后匿名核对标签、附件摘要和 latest，再切换短入口并验证默认安装。 |
-| 2 | W1 服务器一键诊断 | 复用终端菜单 10 与现有诊断权限，分层显示解析、监听、防火墙、TLS、核心和请求证据。异常有处理入口，未知或无外部证据时明确未验证。模拟故障及恢复，不修改系统配置。 |
+| 2 | W1 [服务器一键诊断](docs/OPERATIONS.md#开发版一键诊断)已开发，待隔离验收 | 复用终端菜单 10 与现有诊断权限，分层显示解析、监听、防火墙、TLS、核心和请求证据。异常有处理入口，未知或无外部证据时明确未验证。模拟故障及恢复，不修改系统配置。 |
 | 3 | 远程失联恢复 | 围绕已授权的应用升级任务，核对原版本与备份。面板失联时独立完成健康检查和必要回退。隔离验收断线、进程中断和恢复失败，核对版本、数据、服务健康及原任务结果。无法确认时保留备份和终端恢复入口。 |
 
 诊断和恢复在短入口验收后依次开发。后续候选包括节点批量操作、设备独立凭据、监控、加密备份及部署扩展，版本号待定。D2 保留 [#167](https://github.com/ForceMind/V-UI/pull/167) 的草稿与受阻证据，产品 UDP 中转保持关闭。
@@ -16,7 +16,7 @@
 
 产品冻结于 [451c641](https://github.com/ForceMind/V-UI/commit/451c641af32620d470cd9c3d0b02c197d6f91a3c)。该主线已通过九组 Actions、[隔离安装与升级](https://github.com/ForceMind/V-UI/actions/runs/46342219707)及四目标同源校验。公开 v0.4.28 的有效普通 180 天维护链接在旧版兑换后，升级可再次建立会话，沿用原权限与截止时间。撤销后链接和两个会话均被拒绝。
 
-[v0.4.29](https://github.com/ForceMind/V-UI/releases/tag/v0.4.29) 从主线 eee144dbc01eac3b4d1e9424d81e8a463ee74b6e 发布。九组 Actions、[安装升级矩阵](https://github.com/ForceMind/V-UI/actions/runs/50098220306/attempts/3)及四目标同源验收通过。已匿名核对标签、19 项附件摘要及 latest。短入口切换到 v0.4.29，独立验收。浏览器未验证。 [发布运行](https://github.com/ForceMind/V-UI/actions/runs/50121236896) [发行说明](docs/RELEASE_NOTES.md)
+[v0.4.29](https://github.com/ForceMind/V-UI/releases/tag/v0.4.29) 从主线 eee144dbc01eac3b4d1e9424d81e8a463ee74b6e 发布。九组 Actions、[安装升级矩阵](https://github.com/ForceMind/V-UI/actions/runs/50098220306/attempts/3)及四目标同源验收通过。已匿名核对标签、19 项附件摘要及 latest。短入口 [145d6f9](https://github.com/ForceMind/V-UI/commit/145d6f974adb1bdfe2fe7cbffb8f278056fd319d) 的[公开地址实装](https://github.com/ForceMind/V-UI/actions/runs/50123817484/attempts/2)与匿名回读通过。浏览器未验证。 [发布运行](https://github.com/ForceMind/V-UI/actions/runs/50121236896) [发行说明](docs/RELEASE_NOTES.md)
 
 ## 已发布 v0.4.28
 

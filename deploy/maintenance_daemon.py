@@ -13,6 +13,7 @@ import signal
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import time
 import uuid
@@ -394,6 +395,14 @@ def execute(ops, store, row):
                 services = ops.Services(manager, [])
                 if row['action'] == 'status':
                     result = {'services': services.snapshot(), **install_summary(ops)}
+                    # Use the existing asynchronous task. Never block the socket
+                    # server's quick status endpoint on DNS or the local HTTPS probe.
+                    report = {}
+                    try:
+                        ops.network_diagnostics([], report=report)
+                    except (ops.Refused, ValueError, OSError, subprocess.SubprocessError):
+                        report = {}
+                    result['diagnostics'] = report
                 else:
                     request = {'protocol': 1, 'action': row['action']}
                     if row['action'] == 'restore':

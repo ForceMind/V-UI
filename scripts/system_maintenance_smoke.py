@@ -761,7 +761,19 @@ print(hashlib.sha256(json.dumps({'users':users,'nodes':nodes,'generation':[info.
     invoke({'protocol': 1, 'operation': 'status'}, user='nobody', expect_success=False)
     # Fixed JSON field contract is also enforced across the installed channel.
     invoke({'protocol': 1, 'operation': 'submit', 'action': 'status', 'unit': 'sshd.service'}, expect_success=False)
-    task('status')
+    observed = task('status')
+    diagnostics = observed['result']['diagnostics']
+    check.assertEqual(set(diagnostics), {'dns','listener','firewall','tls','login','public'})
+    check.assertEqual(diagnostics['public'], 'unverified')
+    check.assertEqual(diagnostics['listener'], 'listening')
+    check.assertIn(diagnostics['dns'], ('dual','ipv4','ipv6','missing','unknown'))
+    check.assertIn(diagnostics['firewall'], ('allowed','blocked','unknown'))
+    check.assertIn(diagnostics['tls'], ('verified','rejected','unknown'))
+    if diagnostics['tls'] != 'verified':
+        check.assertEqual(diagnostics['login'], 'unknown')
+    else:
+        check.assertEqual(diagnostics['login'], 'ready')
+    print('VUI_DIAGNOSTICS: installed listener and bounded network evidence checked, public unverified')
     backup = task('backup')
     check.assertEqual(backup['result']['backup_id'], backup['id'])
     task('stop')

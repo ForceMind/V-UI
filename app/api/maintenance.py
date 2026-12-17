@@ -285,16 +285,25 @@ def logs():
     return _bridge('system_logs')
 
 
+def _visible_task(row, request):
+    # Other task readers can track operations without receiving diagnostic observations.
+    principal = getattr(request.state, 'maintenance', None)
+    if (principal is not None and 'diagnose' not in principal['scopes']
+            and isinstance(row.get('result'), dict) and 'diagnostics' in row['result']):
+        return {**row, 'result': {k: v for k, v in row['result'].items() if k != 'diagnostics'}}
+    return row
+
+
 @router.get('/tasks')
-def tasks():
-    return _bridge('list_tasks')
+def tasks(request: Request):
+    return [_visible_task(row, request) for row in _bridge('list_tasks')]
 
 
 @router.get('/tasks/{task_id}')
-def task(task_id: str):
+def task(task_id: str, request: Request):
     if not re.fullmatch('[0-9a-f]{32}', task_id):
         raise HTTPException(422, '任务编号无效')
-    return _bridge('get_task', task_id)
+    return _visible_task(_bridge('get_task', task_id), request)
 
 
 @router.post('/tasks', status_code=202)

@@ -966,11 +966,47 @@ class NetworkTests(unittest.TestCase):
             port_open=Mock(return_value=status), open_ports=Mock())
         return self.firewall
 
+    def test_bounded_panel_resolution_only_returns_known_family_codes(self):
+        for answer, expected in [(b'dual', 'dual'), (b'ipv4', 'ipv4'), (b'ipv6', 'ipv6'),
+                                 (b'missing', 'missing'), (b'192.0.2.1', 'unknown')]:
+            with patch.object(ops, 'run_command', return_value=(0, answer)) as run:
+                self.assertEqual(ops.panel_resolution('panel.example.test'), expected)
+                self.assertEqual(run.call_args.kwargs['timeout'], 4)
+                self.assertEqual(run.call_args.args[0][-1], 'panel.example.test')
+        with patch.object(ops, 'run_command', side_effect=ops.Refused('timeout')) as run:
+            self.assertEqual(ops.panel_resolution('bad/name'), 'unknown')
+            run.assert_not_called()
+            self.assertEqual(ops.panel_resolution('panel.example.test'), 'unknown')
+
+    def test_diagnostics_keep_other_evidence_when_firewall_or_login_fails(self):
+        from unittest.mock import MagicMock
+        firewall = self.fake_firewall()
+        firewall.detect.side_effect = ops.Refused('private details')
+        config = {'port': 3215, 'domain': 'panel.example.test', 'http01_enabled': False}
+        for reply, expected in [(b'HTTP/1.1 503 Busy', 'pending'), (b'HTTP/1.1 200 OK', 'ready'),
+                                (b'HTTP/1.1 302 Found', 'unexpected'), (b'bad', 'unknown')]:
+            context = MagicMock()
+            tls = context.wrap_socket.return_value.__enter__.return_value
+            tls.recv.return_value = reply + b'\\r\\n'
+            report = {}
+            with patch.object(ops, 'network_context', return_value=(firewall, config)), \
+                 patch.object(ops, 'panel_resolution', return_value='dual'), \
+                 patch.object(ops, 'local_tcp_listener', return_value=True), \
+                 patch.object(ops.ssl, 'create_default_context', return_value=context), \
+                 patch.object(ops.socket, 'create_connection', return_value=MagicMock()):
+                lines = ops.network_diagnostics(report=report)
+            self.assertEqual(report, dict(dns='dual', listener='listening', firewall='unknown',
+                                          tls='verified', login=expected, public='unverified'))
+            self.assertNotIn('private details', str(lines))
+            self.assertIn(b'GET /login HTTP/1.1', tls.sendall.call_args.args[0])
+            firewall.open_ports.assert_not_called()
+
     def test_diagnostics_are_readonly_and_separate_rule_listener_tls_and_external(self):
         firewall = self.fake_firewall(status=None, backend='nftables', managed=False)
         config = {'port': 3215, 'domain': 'panel.example.test'}
         with patch.object(ops, 'network_context', return_value=(firewall, config)), \
              patch.object(ops, 'local_tcp_listener', return_value=True), \
+             patch.object(ops, 'panel_resolution', return_value='ipv4'), \
              patch.object(ops, 'local_panel_tls', return_value='ready（本机）'):
             lines = ops.network_diagnostics()
         text = '\n'.join(lines)
@@ -988,6 +1024,7 @@ class NetworkTests(unittest.TestCase):
                 config = {'port': 3215, 'domain': 'panel.example.test', **choice}
                 with patch.object(ops, 'network_context', return_value=(firewall, config)), \
                      patch.object(ops, 'local_tcp_listener', return_value=False) as listener, \
+                     patch.object(ops, 'panel_resolution', return_value='unknown'), \
                      patch.object(ops, 'local_panel_tls', return_value='unknown'):
                     text = '\n'.join(ops.network_diagnostics())
                 self.assertEqual([call.args[1] for call in firewall.port_open.call_args_list], expected)

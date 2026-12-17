@@ -134,11 +134,24 @@
             const state = row.state || row.status;
             return Object.hasOwn(phases,state) ? phases[state] : '状态未确认';
         };
+        const label = (labels,key) => typeof key==='string' && Object.hasOwn(labels,key) ? labels[key] : '未确认';
+        const renderChecks = (entry, checks) => {
+            const dns = label({dual:'IPv4 和 IPv6',ipv4:'仅 IPv4',ipv6:'仅 IPv6',missing:'无记录，请核对 A / AAAA'},checks.dns);
+            const listener = label({listening:'已监听','not-listening':'未监听，请查服务'},checks.listener);
+            const firewall = label({allowed:'已放行',blocked:'未放行，请查菜单 11'},checks.firewall);
+            const tls = label({verified:'证书及域名通过',rejected:'验证失败，请查证书'},checks.tls);
+            const login = label({ready:'HTTP 200',pending:'维护中，稍后重试',unexpected:'响应异常，请查日志'},checks.login);
+            text(entry,'本机解析 '+dns+' · 面板 '+listener+' · 本机规则 '+firewall);
+            text(entry,'TLS '+tls+' · 登录页 '+login+' · 公网未验证');
+        };
         const renderTask = (box,row) => {
             const entry = record(box);
             text(entry, taskLabel(row)+' · '+taskState(row));
             text(entry, '任务编号 '+row.id);
             text(entry, '创建时间 '+time(row.created_at));
+            if(row.action==='status' && row.state==='succeeded' && row.result?.diagnostics) {
+                renderChecks(entry,row.result.diagnostics);
+            }
             const version = row.result?.version;
             if (typeof version==='string' && /^v?[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$/.test(version)) text(entry,'目标版本 '+version);
             const code = row.error || row.code;
@@ -529,10 +542,29 @@
             rows.forEach(row => { const entry = record(box); text(entry, time(row.timestamp) + ' · ' + (codes[row.code] || '服务事件，请结合节点与任务状态核对')); });
         };
         const installation = async () => {
-            const value = await request('maintenance/status');
+            el('maintenance-installation').textContent = '正在核对安装版本与服务状态…';
+            let value;
+            try { value = await request('maintenance/status'); }
+            catch (error) {
+                if(!ended) el('maintenance-installation').textContent='服务状态未确认，请重新读取。';
+                throw error;
+            }
             const identity = /^[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{12}$/.test(value.release_id || '') ? value.release_id : '版本未确认';
             const state = value.services?.['v-ui.service'];
             el('maintenance-installation').textContent = identity + ' · ' + (state === 'active' ? '面板服务运行中' : state === 'inactive' ? '面板服务已停止' : '服务状态未确认');
+        };
+        const diagnose = async () => {
+            await installation();
+            if(watchingTask || taskSubmissionUncertain || ended) return;
+            const states = {verified:'已核对',stopped:'已停止',busy:'忙碌',mismatch:'与选择不一致',
+                unverified:'身份未核实',not_initialized:'无运行记录'};
+            let cores;
+            try { cores=(await request('proxy/capabilities')).cores; }
+            catch (_) { if(ended) return; }
+            if(ended) return;
+            el('maintenance-installation').textContent += ' · '+['sing-box','xray'].map(name=>
+                name+' '+label(states,cores?.[name]?.identity_state)).join(' · ');
+            await submitTask({action:'status'});
         };
         const preset=el('maintenance-permission-preset');
         if(preset)preset.addEventListener('change',()=>{
@@ -597,7 +629,7 @@
         el('maintenance-actions').querySelectorAll('button').forEach(button => button.addEventListener('click', () => run(async () => {
             const action = button.dataset.task;
             if (!allowed(action)) return;
-            if(action==='status'){await installation();notice('已读取实际安装版本与服务状态。');return;}
+            if(action==='status'){await diagnose();return;}
             if (action !== 'status' && !confirm('确认执行“' + actions[action] + '”？这可能短暂中断服务。升级将保留原配置和数据。')) return;
             await submitTask({action});
         })));

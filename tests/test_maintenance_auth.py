@@ -669,6 +669,23 @@ class MaintenanceAuthorizationTests(unittest.TestCase):
             self.assertEqual(remote.post('/api/maintenance/core-tasks?source=private',json={'action':'update','parameters':base},headers=headers).status_code,422)
             submit.assert_not_called()
 
+    def test_service_diagnostics_only_visible_to_diagnose(self):
+        remote = TestClient(main.app, base_url=ORIGIN)
+        self.addCleanup(remote.close)
+        path = '/api/maintenance/tasks'
+        row = {'id': 'b' * 32, 'action': 'status', 'state': 'succeeded',
+               'result': {'services': {}, 'diagnostics': {'public': 'unverified'}}}
+        _, diagnostic = self.bearer(['diagnose'])
+        _, operator = self.bearer(['operate'])
+        with patch('app.services.maintenance_tasks.get_task', return_value=row), \
+             patch('app.services.maintenance_tasks.list_tasks', return_value=[row]):
+            for headers, visible in [(operator, False), (diagnostic, True)]:
+                single = remote.get(path + '/' + row['id'], headers=headers)
+                self.assertEqual(single.status_code, 200)
+                self.assertEqual(remote.get(path, headers=headers).json(), [single.json()])
+                self.assertEqual('diagnostics' in single.json()['result'], visible)
+            self.assertEqual(remote.post(path, headers=operator, json={'action': 'status'}).status_code, 403)
+
     def test_original_task_lookup_requires_current_permission_and_keeps_namespace(self):
         remote = TestClient(main.app, base_url=ORIGIN)
         self.addCleanup(remote.close)
