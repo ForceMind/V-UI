@@ -987,7 +987,7 @@ class NetworkTests(unittest.TestCase):
                                 (b'HTTP/1.1 302 Found', 'unexpected'), (b'bad', 'unknown')]:
             context = MagicMock()
             tls = context.wrap_socket.return_value.__enter__.return_value
-            tls.recv.return_value = reply + b'\\r\\n'
+            tls.recv.return_value = reply + b'\r\n'
             report = {}
             with patch.object(ops, 'network_context', return_value=(firewall, config)), \
                  patch.object(ops, 'panel_resolution', return_value='dual'), \
