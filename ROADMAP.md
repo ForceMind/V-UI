@@ -12,11 +12,11 @@
 
 诊断和恢复在短入口验收后依次开发。后续候选包括节点批量操作、设备独立凭据、监控、加密备份及部署扩展，版本号待定。D2 保留 [#167](https://github.com/ForceMind/V-UI/pull/167) 的草稿与受阻证据，产品 UDP 中转保持关闭。
 
-## v0.4.29 发行准备
+## 已发布 v0.4.29
 
 产品冻结于 [451c641](https://github.com/ForceMind/V-UI/commit/451c641af32620d470cd9c3d0b02c197d6f91a3c)。该主线已通过九组 Actions、[隔离安装与升级](https://github.com/ForceMind/V-UI/actions/runs/46342219707)及四目标同源校验。公开 v0.4.28 的有效普通 180 天维护链接在旧版兑换后，升级可再次建立会话，沿用原权限与截止时间。撤销后链接和两个会话均被拒绝。
 
-发行提交须独立验收，浏览器未验证。公开版和短入口目前为 v0.4.28。 [发行说明](docs/RELEASE_NOTES.md)
+[v0.4.29](https://github.com/ForceMind/V-UI/releases/tag/v0.4.29) 从主线 eee144dbc01eac3b4d1e9424d81e8a463ee74b6e 发布。九组 Actions、[安装升级矩阵](https://github.com/ForceMind/V-UI/actions/runs/50098220306/attempts/3)及四目标同源验收通过。已匿名核对标签、19 项附件摘要及 latest。短入口切换到 v0.4.29，独立验收。浏览器未验证。 [发布运行](https://github.com/ForceMind/V-UI/actions/runs/50121236896) [发行说明](docs/RELEASE_NOTES.md)
 
 ## 已发布 v0.4.28
 
@@ -26,7 +26,7 @@ W1 完整环境诊断、真实 Cloudflare 整机签发及其他外部环境验�
 
 ## 当前增量：安装、诊断与交付优化
 
-公开稳定版为 v0.4.28。P2 DNS 管理、P3 核心独立维护、P4 静态 YAML 应用及 P5 的限定 XHTTP 分享已交付，详细范围见[兼容矩阵](docs/COMPATIBILITY.md)。它们不因新增优化计划重新成为“尚未实现”。
+公开稳定版为 v0.4.29。P2 DNS 管理、P3 核心独立维护、P4 静态 YAML 应用及 P5 的限定 XHTTP 分享已交付，详细范围见[兼容矩阵](docs/COMPATIBILITY.md)。它们不因新增优化计划重新成为“尚未实现”。
 
 [优化与融合实施方案](docs/V2RAY_AGENT_INTEGRATION_PLAN.md)把 v2ray-agent 的流程与失败场景映射到现有模块，增量工作包编号如下。此表登记本轮范围。实现、审查、准确 CI 和发行记录见下方交接表。
 
