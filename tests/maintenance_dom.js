@@ -49,7 +49,12 @@ async function admin() {
         assert.deepEqual(JSON.parse(h.requests.at(-1).options.body),{action:'status'});
         const row={id:'9'.repeat(32),action:'status',state:'succeeded',
             result:{diagnostics:{dns:'dual',listener:'listening',tls:'verified',login:'pending',firewall:secret}}};
-        await h.reply(row,202);await h.reply([row]);
+        await h.reply(row,202);await h.reply([row,
+            {id:'a'.repeat(32),action:'upgrade',state:'failed',error:'MAINTENANCE_UPGRADE_ROLLED_BACK'},
+            {id:'b'.repeat(32),action:'upgrade',state:'failed',error:'MAINTENANCE_UPGRADE_RECOVERY_REQUIRED'}]);
+        const taskText=index=>h.el('maintenance-tasks').children[index].children.map(n=>n.textContent).join(' ');
+        assert(taskText(1).includes('已回退'));
+        assert(taskText(2).includes('恢复未确认') && taskText(2).includes('终端') && !taskText(2).includes('已回退'));
         const result=h.el('maintenance-tasks').children[0].children.map(n=>n.textContent).join(' ');
         assert(result.includes('维护中')&&result.includes('公网未验证')&&result.includes('IPv6'));
         assert(!result.includes(secret));

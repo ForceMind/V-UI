@@ -205,6 +205,75 @@ class ExistingInstallTests(unittest.TestCase):
             self.assertTrue(calls[1].kwargs['no_wait'])
             self.assertTrue(all(0<call.kwargs['timeout']<=120 for call in calls))
 
+    def test_supervised_upgrade_kill_after_stop_waits_for_helpers_and_retains_failed_recovery(self):
+        self.saved.update(ready=True, release_id='0.4.29-aaaaaaaaaaaa')
+        self.save()
+        for failure in ('stopped', 'recovery', 'after_commit', 'success'):
+            with self.subTest(failure=failure):
+                marker = self.root / ('helper-' + failure)
+                journal = self.config.parent / installer.TRANSACTION_NAME
+                def operation():
+                    if failure in ('after_commit', 'success'):
+                        installer.finish_transaction()
+                        if failure == 'success':
+                            return
+                    elif os.fork() == 0:
+                        import time
+                        time.sleep(.1)
+                        marker.touch()
+                        os._exit(0)
+                    os.kill(os.getpid(), signal.SIGKILL)
+
+                def start(*args, **kwargs):
+                    self.assertTrue(marker.exists(), 'recovery raced a surviving helper')
+                    if failure == 'recovery':
+                        raise OSError('failed recovery')
+
+                # The production supervisor owns one isolated process tree.
+                pid = os.fork()
+                if pid == 0:
+                    os.setsid()
+                    try:
+                        with patch.object(installer.os, 'chown'), patch.object(installer,'https_health'), \
+                             patch.object(installer,'startup_diagnostics'), \
+                             patch.multiple(installer.service_support, stop=Mock(), start=Mock(side_effect=start), reload=Mock()):
+                            installer.supervise_upgrade(self.root, self.saved, 'systemd', True, operation)
+                    except installer.UpgradeRolledBack:
+                        os._exit(76)
+                    except installer.UpgradeNeedsRecovery:
+                        os._exit(77)
+                    except BaseException:
+                        os._exit(1)
+                    os._exit(0)
+                _, status = os.waitpid(pid, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status),
+                                 {'success':0, 'after_commit':77, 'stopped':76, 'recovery':77}[failure])
+                self.assertEqual(journal.exists(), failure=='recovery')
+                if journal.exists():
+                    installer.finish_transaction()
+
+    def test_rollback_does_not_confirm_a_different_release_or_binding(self):
+        self.saved.update(ready=True, release_id='0.4.29-aaaaaaaaaaaa')
+        self.save()
+        state = dict(current_pointer={'release_id': self.saved['release_id'], 'previous_id': None},
+                     panel_binding=['previous'], db_exists=True)
+        with patch.object(installer, 'certificate_state', return_value=json.dumps(state)) as helper, \
+             patch.object(installer.os, 'chown'), patch.object(installer, 'https_health') as health, \
+             patch.multiple(installer.service_support, stop=Mock(), start=Mock(), reload=Mock()):
+            installer.begin_transaction(self.root, 'systemd', True, stopped=True)
+            journal = self.config.parent / installer.TRANSACTION_NAME
+            for change in ({'current_pointer': {'release_id': '0.4.30-bbbbbbbbbbbb', 'previous_id': None}},
+                           {'panel_binding': None}, {'db_exists': False}):
+                helper.return_value = json.dumps({**state, **change})
+                with self.assertRaises(installer.InstallError):
+                    installer._recover_transaction(self.root, expected=self.saved)
+                self.assertTrue(journal.exists())
+                health.assert_not_called()
+            helper.return_value = json.dumps(state)
+            installer._recover_transaction(self.root, expected=self.saved)
+            health.assert_called_once()
+            self.assertFalse(journal.exists())
+
     def test_dry_run_pending_transaction_refuses_before_recovery_or_lock(self):
         (self.config.parent/installer.TRANSACTION_NAME).write_text('{}')
         with patch('sys.argv',['installer','--bundle','dummy.zip','--sha256','0'*64,'--dry-run']), \

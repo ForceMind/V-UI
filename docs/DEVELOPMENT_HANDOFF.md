@@ -16,6 +16,8 @@
 
 ## 当前已交付与增量范围
 
+- 短入口主线 `145d6f9` [默认安装验收](https://github.com/ForceMind/V-UI/actions/runs/50123817484/attempts/2)通过。后续 dev [一键诊断与升级失联恢复](OPERATIONS.md#开发版一键诊断)尚未发布。按准确提交检查安装矩阵的新装日志中 `VUI_DIAGNOSTICS` 和 `VUI_UPGRADE_INTERRUPTION`，并核对原任务、数据和服务。未授权生产变更。
+
 - P2 管理员 Cloudflare DNS-01、通配符、绑定、清理与私有备份兼容已随 v0.4.23 交付。v0.4.28 交互首装支持 Cloudflare DNS-01。
 - P3 独立核心更新、回退、持久任务、远程用途授权及双域恢复已随 v0.4.24 交付。组件仍按当前应用来源和平台核对资格。
 - P4 静态 YAML 已集成并随 v0.4.25 发布，保持普通单上游模式和原入口策略；动态 provider、任意规则和自动出口切换不由此取得资格。

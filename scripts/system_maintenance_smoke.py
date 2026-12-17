@@ -1,7 +1,7 @@
 """Ephemeral systemd acceptance; never imported or installed by root components.
 
 Actual socket/kernel-peer/task/service checks use installed root-owned code. The
-candidate upgrade fixture replaces only network transport in memory; production
+candidate upgrade fixture substitutes transport and tests worker loss in isolation; production
 contains no URL/path/environment override. Stable selection is tested separately.
 """
 from __future__ import annotations
@@ -869,9 +869,48 @@ print(hashlib.sha256(json.dumps({'users':users,'nodes':nodes,'generation':[info.
     # Same-package activation is intentional; old14/15 product upgrades retain
     # their separate real published-source acceptance in this workflow.
     pin = hashlib.sha256((Path(kit) / 'SHA256SUMS').read_bytes()).hexdigest()
-    result = subprocess.run(['sudo', '/usr/bin/python3', '-B', '-I', '-S',
-        str(Path(source) / 'scripts/system_maintenance_smoke.py'), '--candidate-kit', str(kit), '--sha256', pin],
-        capture_output=True, text=True, timeout=900)
+    command = ['sudo', '/usr/bin/python3', '-B', '-I', '-S',
+        str(Path(source) / 'scripts/system_maintenance_smoke.py'), '--candidate-kit', str(kit), '--sha256', pin]
+    interrupted_id = None
+    if os.getenv('VUI_EXISTING_INSTALL_TEST') == '1' and core_read:
+        def business_state():
+            # Compare private rows as an opaque digest, without exposing any values.
+            query = """import hashlib,sqlite3
+with sqlite3.connect('file:/var/lib/v-ui/data/v-ui.db?mode=ro',uri=True) as db:
+    data=[db.execute('SELECT '+fields+' FROM '+table+' ORDER BY id').fetchall() for table, fields in (
+        ('users','id,username,password_hash,is_active'),
+        ('inbounds','id,settings,stream_settings,enable,tag,port,routing_mode'),
+        ('subscription_grants','id,token_hash,credential_stamp,inbound_ids,revoked,expires_at'))]
+    assert data[0]
+    print(hashlib.sha256(repr(data).encode()).hexdigest())
+"""
+            return subprocess.check_output(['sudo','-u','v-ui','/usr/bin/python3','-B','-I','-S','-c',query], timeout=20)
+        def backups():
+            program = """import json,zipfile
+from pathlib import Path
+files=sorted(Path('/var/lib/v-ui').glob('before-upgrade-*.zip'))
+print(json.dumps([p.name for p in files if p.is_file() and zipfile.is_zipfile(p)]))
+"""
+            return set(json.loads(subprocess.check_output(
+                ['sudo','-u','v-ui','/usr/bin/python3','-B','-I','-S','-c',program],timeout=20)))
+        baseline = business_state()
+        original_backups = backups()
+        interrupted = subprocess.run([*command, '--interrupt-worker'], capture_output=True, text=True, timeout=900)
+        stage = 'unconfirmed'
+        for label in ('MAINTENANCE_FAILED','MAINTENANCE_UPGRADE_RECOVERY_REQUIRED','ROLLBACK_TASK_VERIFIED'):
+            if label in interrupted.stderr:
+                stage = label
+        check.assertEqual(interrupted.returncode, 0, 'Upgrade interruption test failed at ' + stage)
+        check.assertEqual(len(backups() - original_backups), 1)
+        interrupted_id = json.loads(interrupted.stdout)['id']
+        row = invoke({'protocol':1, 'operation':'get', 'task_id':interrupted_id})
+        check.assertEqual((row['state'],row['error']), ('failed','MAINTENANCE_UPGRADE_ROLLED_BACK'))
+        check.assertEqual(api('/api/auth/me')[0], 200)
+        check.assertEqual(json.loads(api('/api/proxy/settings')[1]), expected_proxy)
+        check.assertEqual(business_state(), baseline)
+        check.assertEqual(daemon_pid(), pid)
+        print('VUI_UPGRADE_INTERRUPTION: SIGKILL after activation, original task, HTTPS and stored data verified')
+    result = subprocess.run(command, capture_output=True, text=True, timeout=900)
     check.assertEqual(result.returncode, 0, 'Exact candidate isolated upgrade task failed; output withheld')
     record = json.loads(result.stdout)
     check.assertEqual(record['state'], 'succeeded')
@@ -899,6 +938,9 @@ print(hashlib.sha256(json.dumps({'users':users,'nodes':nodes,'generation':[info.
             if time.monotonic() >= deadline: raise
             time.sleep(.2)
     check.assertEqual(persisted['state'], 'succeeded')
+    if interrupted_id:
+        check.assertEqual(invoke({'protocol':1,'operation':'get','task_id':interrupted_id})['error'],
+                          'MAINTENANCE_UPGRADE_ROLLED_BACK')
     print('Remote system acceptance: SO_PEERCRED/file permissions, closed JSON, persistent async status/backup/stop/start/restart, independent root PID, redacted logs, nonroot grants, exact-candidate upgrade with single-target transport and retained auth/proxy state passed; official newer-release network selection remains a separate unit boundary.')
 
 
@@ -908,7 +950,62 @@ def load(name):
     return value
 
 
-def root_candidate_fixture(kit, pin):
+def interrupted_upgrade(ops, upgrade, daemon, store, config):
+    """Fresh hosted test only. Keep the trusted installer and its monitor intact.
+
+    Inject the kill inside the activation worker after it has stopped the
+    original panel, backed up, activated and written the not-ready config.
+    There is no fault switch on the installed CLI, API or daemon.
+    """
+    run = upgrade.run
+    def interrupt(command, controller, **options):
+        if '--unattended-upgrade' in command:
+            assert command[:4] == [str(ops.PYTHON), '-B', '-E', '-S']
+            program = """import os, sys, signal
+from pathlib import Path
+sys.argv = sys.argv[1:]
+suite = Path(sys.argv[0]).parent
+sys.path.insert(0, str(suite))
+import install_system as installer
+owner = os.getpid()
+reload_units = installer.service_support.reload
+def stop_after_activation(manager):
+    if os.getpid() != owner:
+        assert installer.saved_configuration()['ready'] is False
+        assert not installer.service_support.is_active(manager, 'v-ui.service')
+        (suite / 'worker-stopped').touch(exist_ok=False)
+        os.kill(os.getpid(), signal.SIGKILL)
+    reload_units(manager)
+installer.service_support.reload = stop_after_activation
+try:
+    installer.main()
+except installer.UpgradeRolledBack:
+    assert (suite / 'worker-stopped').exists()
+    raise SystemExit(76)
+"""
+            command = [str(ops.PYTHON), '-B', '-I', '-S', '-c', program, *command[4:]]
+        return run(command, controller, **options)
+
+    failed = {'id': uuid.uuid4().hex, 'action': 'upgrade', 'state': 'queued', 'created_at': int(time.time())}
+    store.write(failed)
+    pid = os.fork()
+    if pid == 0:
+        upgrade.run = interrupt
+        daemon.execute(ops, store, failed)
+    _, status = os.waitpid(pid, 0)
+    row = store.read(failed['id'])
+    assert os.waitstatus_to_exitcode(status) == 0 and row['state'] == 'failed'
+    if row.get('error') in ('MAINTENANCE_FAILED','MAINTENANCE_UPGRADE_RECOVERY_REQUIRED'):
+        print(row['error'], file=sys.stderr)
+    assert row['error'] == 'MAINTENANCE_UPGRADE_ROLLED_BACK'
+    print('ROLLBACK_TASK_VERIFIED', file=sys.stderr)
+    assert not os.path.lexists(ops.CONFIG.parent / '.install-transaction.json')
+    assert ops.decode_json(ops.trusted_bytes(ops.CONFIG, 16384)) == config
+    ops.verify_installation()
+    return row['id']
+
+
+def root_candidate_fixture(kit, pin, *, interrupt=False):
     # This acceptance-only entry is never packaged in a deployed application.
     # Its input comes from the workflow's exact-head candidate kit and digest.
     assert os.getuid() == 0 and sys.flags.isolated and sys.flags.no_site
@@ -958,6 +1055,10 @@ def root_candidate_fixture(kit, pin):
     assert ops.decode_json(ops.trusted_bytes(ops.CONFIG, 16384)) == config
     ops.verify_installation()
     upgrade.download = fixed_transport
+    if interrupt:
+        interrupted_id = interrupted_upgrade(ops, upgrade, daemon, store, config)
+        print(json.dumps({'id': interrupted_id}))
+        return
     row = {'id': uuid.uuid4().hex, 'action': 'upgrade', 'state': 'queued', 'created_at': int(time.time())}
     store.write(row)
     # Record selected file names across fork without disclosing URLs or bytes.
@@ -984,5 +1085,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate-kit', required=True)
     parser.add_argument('--sha256', required=True)
+    parser.add_argument('--interrupt-worker', action='store_true')
     args = parser.parse_args()
-    root_candidate_fixture(args.candidate_kit, args.sha256)
+    root_candidate_fixture(args.candidate_kit, args.sha256, interrupt=args.interrupt_worker)

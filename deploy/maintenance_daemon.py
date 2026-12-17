@@ -418,7 +418,11 @@ def execute(ops, store, row):
                     if row['action'] == 'backup':
                         row['_backup'] = {'name': outcome['backup_name'], 'sha256': outcome['backup_sha256']}
                         result['backup_id'] = row['id']
-        row.update(state='succeeded', result=result)
+        if row['action'] == 'upgrade' and result.get('reason') in (
+                'MAINTENANCE_UPGRADE_ROLLED_BACK', 'MAINTENANCE_UPGRADE_RECOVERY_REQUIRED'):
+            row.update(state='failed', error=result['reason'], result=result)
+        else:
+            row.update(state='succeeded', result=result)
     except BaseException:
         # Never persist command output, exception messages, caller body or paths.
         row.update(state='failed', error='MAINTENANCE_FAILED')

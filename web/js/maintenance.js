@@ -155,6 +155,11 @@
             const version = row.result?.version;
             if (typeof version==='string' && /^v?[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$/.test(version)) text(entry,'目标版本 '+version);
             const code = row.error || row.code;
+            if (row.action==='upgrade' && code==='MAINTENANCE_UPGRADE_ROLLED_BACK') {
+                text(entry,'升级失败，已回退。请核对服务和节点。');
+            } else if (row.action==='upgrade' && code==='MAINTENANCE_UPGRADE_RECOVERY_REQUIRED') {
+                text(entry,'恢复未确认。保留备份，通过终端查看状态，勿重复升级。');
+            }
             if (typeof code==='string' && /^MAINTENANCE_[A-Z0-9_]{1,65}$/.test(code)) text(entry,'结果代码 '+code);
         };
         const readTask = async id => {

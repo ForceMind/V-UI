@@ -740,7 +740,72 @@ def recover_transaction(work):
         _recover_transaction(work)
 
 
-def _recover_transaction(work):
+class UpgradeRolledBack(InstallError):
+    """The requested upgrade failed, but the original installation was verified."""
+
+
+class UpgradeNeedsRecovery(InstallError):
+    """No positive proof of either a committed upgrade or a verified rollback."""
+
+
+def supervise_upgrade(work, saved, manager, was_running, apply):
+    """One private installer process, under the original install lock.
+
+    The maintenance service starts us in a dedicated session. Keep the worker
+    and its helpers in that group so the existing deadline can stop them all.
+    Linux reparents orphaned helpers here, including a service-user activation
+    still writing CURRENT after the worker itself has been killed.
+    """
+    import ctypes
+    if (manager != 'systemd' or os.getsid(0) != os.getpid() or os.path.lexists(CONFIG_DIR / TRANSACTION_NAME)
+            or saved_configuration() != saved or saved.get('ready') is not True):
+        raise InstallError('升级前状态发生变化，未切换版本')
+    # PR_SET_CHILD_SUBREAPER. No other tasks run in this private installer.
+    if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
+        raise InstallError('无法监护升级进程，未切换版本')
+    begin_transaction(work, manager, was_running)
+    # Block cancellation across fork. The worker inherits the normal install
+    # handlers; only the supervising process defers group termination.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    try:
+        pid = os.fork()
+    except OSError:
+        try:
+            finish_transaction()  # No worker exists and no service was touched.
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        raise
+    if pid == 0:
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            apply()
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+
+    with installation_signals(recovering=True):
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        try:
+            _, status = os.waitpid(pid, 0)
+            # Do not race an orphan with the recovery writer. The remote
+            # operation deadline still applies to this entire process group.
+            while True:
+                try:
+                    os.waitpid(-1, 0)
+                except ChildProcessError:
+                    break
+            if not os.path.lexists(CONFIG_DIR / TRANSACTION_NAME):
+                if os.waitstatus_to_exitcode(status) == 0:
+                    return
+                # The worker may have died after commit. Never replay a backup.
+                raise UpgradeNeedsRecovery('升级提交状态未确认，请通过终端核对')
+            _recover_transaction(work, expected=saved)
+        except BaseException as error:
+            raise UpgradeNeedsRecovery('升级恢复未确认，请保留备份并通过终端核对') from error
+    raise UpgradeRolledBack('升级未完成，已核对原配置及服务状态')
+
+
+def _recover_transaction(work, *, expected=None):
     path = CONFIG_DIR/TRANSACTION_NAME
     if not os.path.lexists(path):
         return
@@ -786,6 +851,18 @@ def _recover_transaction(work):
     service_support.reload(manager)
     http = 'v-ui-http01.socket' if manager == 'systemd' else 'v-ui-http01'
     restored = saved_configuration()
+    if expected is not None:
+        if restored != expected:
+            raise InstallError('回退配置不匹配，已保留恢复记录')
+        if journal['certificate_state'] is not None:
+            before = json.loads(journal['certificate_state'])
+            after = json.loads(certificate_state(work, 'snapshot'))
+            pointer = before.get('current_pointer')
+            if (not isinstance(pointer, dict) or pointer.get('release_id') != expected.get('release_id')
+                    or after.get('current_pointer') != pointer
+                    or after.get('db_exists') != before.get('db_exists')
+                    or after.get('panel_binding') != before.get('panel_binding')):
+                raise InstallError('原版本或证书绑定未恢复，已保留恢复记录')
     # Enabling HTTP-01 changes boot state even when the old panel was stopped.
     # Restore that opt-out before deciding whether to restart the old panel.
     if restored is not None and not restored.get('http01_enabled', True):
@@ -1416,70 +1493,84 @@ def install_verified(args, snapshot, archive, meta):
             as_service([sys.executable,'-B','-I','-S',str(controller),'--root',str(ROOT),'stage',str(bundle),'--sha256',args.sha256])
         elif json.loads(prepared.read_text()).get('archive_sha256') != args.sha256:
             raise InstallError('已准备的版本对应另一安装包校验值，拒绝覆盖')
-        stopped = False
-        committed = False
-        startup_started_at = None
-        try:
-            if existing:
-                begin_transaction(work, manager, was_running)
+        supervised = bool(existing and getattr(args, 'unattended_upgrade', False))
+
+        if supervised and (previous != saved.get('release_id') or not (ROOT/'data/v-ui.db').is_file()):
+            raise InstallError('原运行版本或数据库未确认，未停止服务')
+
+        def apply_changes():
+            stopped = False
+            committed = False
+            startup_started_at = None
+            try:
+                if existing:
+                    if not supervised:
+                        begin_transaction(work, manager, was_running)
+                    stopped = True
+                    present = [name for name, path in service_support.service_paths(manager).items() if path.exists()]
+                    if panel_name in present: service_support.stop(manager,[panel_name])
+                    others = [name for name in present if name != panel_name]
+                    if others: service_support.stop(manager, others)
                 stopped = True
-                present = [name for name, path in service_support.service_paths(manager).items() if path.exists()]
-                if panel_name in present: service_support.stop(manager,[panel_name])
-                others = [name for name in present if name != panel_name]
-                if others: service_support.stop(manager, others)
-            stopped = True
-            if existing and (ROOT/'data/v-ui.db').exists():
-                target = ROOT/('before-upgrade-'+str(time.time_ns())+'.zip')
-                as_service([sys.executable,'-B','-I','-S',str(controller),'--root',str(ROOT),'backup',str(target)])
-                print('升级前私有备份：', target)
-            if existing:
-                begin_transaction(work, manager, was_running, stopped=True)
-                if saved['bind'] != args.bind and saved['port'] == args.port:
-                    check_port(args.port, args.bind)
-            as_service([sys.executable,'-B','-I','-S',str(controller),'--root',str(ROOT),'activate',meta['release_id']])
-            release=ROOT/'releases'/meta['release_id']
-            runtime_python=release/'runtime/python/bin/python3'
-            config['bootstrap_python']=str(runtime_python)
-            with archive.open('deploy/system_launcher.py') as source:
-                write_root_file(CONTROL/'launcher.py', source)
-            for path,(value,mode) in service_support.service_files(config).items():
-                write_root_file(path,value.encode(),mode)
-            write_root_file(CONFIG, json.dumps({**config, 'ready': False}, indent=2).encode())
-            service_support.reload(manager)
-            if config['http01_enabled']:
-                service_support.enable_start(manager,[http_name])
-            release=ROOT/'releases'/meta['release_id'];python=runtime_python;payload=release/'payload'
-            if args.cert:
-                copy_private(args.cert, ROOT/'data/certs/provided-fullchain.pem', uid, gid)
-                copy_private(args.key, ROOT/'data/certs/provided-privkey.pem', uid, gid)
-            else:
+                if supervised and not (ROOT/'data/v-ui.db').is_file():
+                    raise InstallError('无法确认停服后的数据库，未切换版本')
+                if existing and (ROOT/'data/v-ui.db').exists():
+                    target = ROOT/('before-upgrade-'+str(time.time_ns())+'.zip')
+                    as_service([sys.executable,'-B','-I','-S',str(controller),'--root',str(ROOT),'backup',str(target)])
+                    print('升级前私有备份：', target)
                 if existing:
-                    certificate_state(work, 'contact', args.domain, args.email)
-                bootstrap_managed_certificate(python, payload, args)
-                if existing:
-                    certificate_state(work, 'contact', args.domain, args.email)
-            startup_started_at = time.time()
-            deadline = time.monotonic() + HTTPS_STARTUP_TIMEOUT
-            service_support.enable_start(manager,[panel_name], no_wait=True, timeout=_startup_remaining(deadline))
-            https_health(config, args.health_ca, trust_saved_chain=getattr(args, 'unattended_upgrade', False) and config['certificate_mode'] == 'provided', deadline=deadline)
-            with provision_initial_account(python, payload, config, require_existing=getattr(args, 'unattended_upgrade', False)):
-                write_root_file(CONFIG, json.dumps({**config, 'ready': True, 'release_id': meta['release_id']}, indent=2).encode())
-                if existing: finish_transaction()
-                committed = True
-        except BaseException:
-            if startup_started_at is not None and not committed:
-                startup_diagnostics(manager, panel_name, startup_started_at)
-            if stopped and not committed:
-                if existing and os.path.lexists(CONFIG_DIR/TRANSACTION_NAME):
-                    # Keep the durable journal if any recovery step fails. A
-                    # later run recovers it before showing configuration choices.
-                    recover_transaction(work)
+                    begin_transaction(work, manager, was_running, stopped=True)
+                    if saved['bind'] != args.bind and saved['port'] == args.port:
+                        check_port(args.port, args.bind)
+                as_service([sys.executable,'-B','-I','-S',str(controller),'--root',str(ROOT),'activate',meta['release_id']])
+                release=ROOT/'releases'/meta['release_id']
+                runtime_python=release/'runtime/python/bin/python3'
+                config['bootstrap_python']=str(runtime_python)
+                with archive.open('deploy/system_launcher.py') as source:
+                    write_root_file(CONTROL/'launcher.py', source)
+                for path,(value,mode) in service_support.service_files(config).items():
+                    write_root_file(path,value.encode(),mode)
+                write_root_file(CONFIG, json.dumps({**config, 'ready': False}, indent=2).encode())
+                service_support.reload(manager)
+                if config['http01_enabled']:
+                    service_support.enable_start(manager,[http_name])
+                release=ROOT/'releases'/meta['release_id'];python=runtime_python;payload=release/'payload'
+                if args.cert:
+                    copy_private(args.cert, ROOT/'data/certs/provided-fullchain.pem', uid, gid)
+                    copy_private(args.key, ROOT/'data/certs/provided-privkey.pem', uid, gid)
                 else:
-                    present = service_support.service_paths(manager)
-                    service_support.stop(manager, [name for name, path in present.items() if path.exists()])
-                    if was_running:
-                        service_support.start(manager,([http_name] if config['http01_enabled'] else [])+[panel_name])
-            raise
+                    if existing:
+                        certificate_state(work, 'contact', args.domain, args.email)
+                    bootstrap_managed_certificate(python, payload, args)
+                    if existing:
+                        certificate_state(work, 'contact', args.domain, args.email)
+                startup_started_at = time.time()
+                deadline = time.monotonic() + HTTPS_STARTUP_TIMEOUT
+                service_support.enable_start(manager,[panel_name], no_wait=True, timeout=_startup_remaining(deadline))
+                https_health(config, args.health_ca, trust_saved_chain=getattr(args, 'unattended_upgrade', False) and config['certificate_mode'] == 'provided', deadline=deadline)
+                with provision_initial_account(python, payload, config, require_existing=getattr(args, 'unattended_upgrade', False)):
+                    write_root_file(CONFIG, json.dumps({**config, 'ready': True, 'release_id': meta['release_id']}, indent=2).encode())
+                    if existing: finish_transaction()
+                    committed = True
+            except BaseException:
+                if startup_started_at is not None and not committed:
+                    startup_diagnostics(manager, panel_name, startup_started_at)
+                if stopped and not committed and not supervised:
+                    if existing and os.path.lexists(CONFIG_DIR/TRANSACTION_NAME):
+                        # Keep the durable journal if any recovery step fails. A
+                        # later run recovers it before showing configuration choices.
+                        recover_transaction(work)
+                    else:
+                        present = service_support.service_paths(manager)
+                        service_support.stop(manager, [name for name, path in present.items() if path.exists()])
+                        if was_running:
+                            service_support.start(manager,([http_name] if config['http01_enabled'] else [])+[panel_name])
+                raise
+
+        if supervised:
+            supervise_upgrade(work, saved, manager, was_running, apply_changes)
+        else:
+            apply_changes()
     print('检测到 Linux：',info['name'],'|',info['arch'],info['libc'],'|',manager)
     print('安装完成，面板登录及证书管理地址如下：')
     print('已安装版本：',meta['release_id'])
@@ -1737,6 +1828,10 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except UpgradeRolledBack:
+        raise SystemExit(76)
+    except UpgradeNeedsRecovery:
+        raise SystemExit(77)
     except (InstallError, OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError, KeyboardInterrupt) as exc:
         print('安装已停止：' + str(exc), file=sys.stderr)
         raise SystemExit(1)

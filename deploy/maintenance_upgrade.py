@@ -115,15 +115,24 @@ def run(command, ops, *, timeout=1800):
     process = subprocess.Popen(command, cwd='/', env=ops.ENV, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
-        if process.wait(timeout=timeout) != 0:
+        status = process.wait(timeout=timeout)
+        if '--unattended-upgrade' in command and status in (76, 77):
+            return status
+        if status != 0:
             raise UpgradeRefused('installer did not confirm success')
     except BaseException:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
             try:
-                process.wait(timeout=30)
+                # Allow the original locked recovery path to finish checking
+                # HTTPS before escalating to a process-group kill.
+                status = process.wait(timeout=300 if '--unattended-upgrade' in command else 30)
+                if '--unattended-upgrade' in command and status in (76, 77):
+                    return status
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL); process.wait(timeout=5)
+                if '--unattended-upgrade' in command:
+                    return 77
         raise
 
 
@@ -227,7 +236,10 @@ def install_release(ops, config, version, pin):
                    '--upgrade', '--unattended-upgrade', '--open-firewall', 'no']
         if supports_application_origin(directory/'install_system.py'):
             command += ['--control-kit',str(directory),'--control-kit-sha',pin,'--control-kit-local-target-only']
-        run(command, ops)
+        status = run(command, ops)
+        if status in (76, 77):
+            reason = 'MAINTENANCE_UPGRADE_ROLLED_BACK' if status == 76 else 'MAINTENANCE_UPGRADE_RECOVERY_REQUIRED'
+            return {'version': version, 'upgraded': False, 'reason': reason}
         # No installation lock around either child: each installer owns that
         # lock itself. The independent daemon and its root-private task survive
         # panel stops and helper replacement. start does not restart this daemon.
