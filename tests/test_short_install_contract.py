@@ -47,6 +47,8 @@ class ShortInstallContractTests(unittest.TestCase):
             expected.append(('0.4.27','bdf5fbac4475424562c4733b1816093857f62f55','.published-v0427',True))
         if tuple(map(int,version.split('.'))) > (0,4,28):
             expected.append(('0.4.28','225388eb6a1279abdb59ea5eaae4b5a162d0e6dd','.published-v0428',True))
+        if tuple(map(int,version.split('.'))) > (0,4,29):
+            expected.append(('0.4.29','eee144dbc01eac3b4d1e9424d81e8a463ee74b6e','.published-v0429',True))
         return expected
 
     def test_installer_language_identity_does_not_depend_on_consent_test_opt_in(self):
@@ -70,7 +72,7 @@ class ShortInstallContractTests(unittest.TestCase):
         expected=self.expected_upgrade_baselines(version)
         self.assertEqual(rows,[dict(version=v,source=sha,path=path,netlink=netlink)
                                for v,sha,path,netlink in expected])
-        for candidate,count in [('0.4.22',7),('0.4.23',8),('0.4.24',9),('0.4.25',10),('0.4.26',11),('0.4.27',12),('0.4.28',13),('0.4.29',14)]:
+        for candidate,count in [('0.4.22',7),('0.4.23',8),('0.4.24',9),('0.4.25',10),('0.4.26',11),('0.4.27',12),('0.4.28',13),('0.4.29',14),('0.4.30',15)]:
             actual=acceptance_job.matrix_for_version(candidate)['include']
             self.assertEqual(len(actual),count)
             self.assertEqual(actual,[dict(version=v,source=sha,path=path,netlink=netlink)
@@ -124,6 +126,7 @@ class ShortInstallContractTests(unittest.TestCase):
         if tuple(map(int,version.split('.'))) > (0,4,26):expected.append('upgrade-0.4.26')
         if tuple(map(int,version.split('.'))) > (0,4,27):expected.append('upgrade-0.4.27')
         if tuple(map(int,version.split('.'))) > (0,4,28):expected.append('upgrade-0.4.28')
+        if tuple(map(int,version.split('.'))) > (0,4,29):expected.append('upgrade-0.4.29')
         self.assertEqual(selected,expected)
         for role,recipe in recipes:
             commands=recipe['commands']

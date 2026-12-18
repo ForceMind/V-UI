@@ -16,7 +16,7 @@
 
 ## 当前已交付与增量范围
 
-- 短入口主线 `145d6f9` [默认安装验收](https://github.com/ForceMind/V-UI/actions/runs/50123817484/attempts/2)通过。后续 dev [一键诊断与升级失联恢复](OPERATIONS.md#开发版一键诊断)尚未发布。开发提交 `c5d51a2` 的[新装日志](https://github.com/ForceMind/V-UI/actions/runs/50129742696/job/154574094969)归档 `17155598746` 已核对 SHA-256、`VUI_DIAGNOSTICS` 和 `VUI_UPGRADE_INTERRUPTION`，覆盖范围见[路线图](../ROADMAP.md#当前计划)。未授权生产变更。
+- 短入口主线 `145d6f9` [默认安装验收](https://github.com/ForceMind/V-UI/actions/runs/50123817484/attempts/2)通过。主线 `ce679f4` 已通过九组 Actions 和四目标校验，v0.4.30 候选按[当前计划](../ROADMAP.md#当前计划)验收公开 v0.4.29 中断回退和再次升级。[一键诊断与升级失联恢复](OPERATIONS.md#开发版一键诊断)尚未发布。开发提交 `c5d51a2` 的[新装日志](https://github.com/ForceMind/V-UI/actions/runs/50129742696/job/154574094969)归档 `17155598746` 已核对 SHA-256、`VUI_DIAGNOSTICS` 和 `VUI_UPGRADE_INTERRUPTION`，覆盖范围见[路线图](../ROADMAP.md#当前计划)。未授权生产变更。
 
 - P2 管理员 Cloudflare DNS-01、通配符、绑定、清理与私有备份兼容已随 v0.4.23 交付。v0.4.28 交互首装支持 Cloudflare DNS-01。
 - P3 独立核心更新、回退、持久任务、远程用途授权及双域恢复已随 v0.4.24 交付。组件仍按当前应用来源和平台核对资格。

@@ -33,6 +33,8 @@ UPGRADE_25_MARKER = 'VUI_25_TO_26_UPGRADE_ACCEPTANCE:'
 UPGRADE_26_MARKER = 'VUI_26_TO_27_UPGRADE_ACCEPTANCE:'
 UPGRADE_27_MARKER = 'VUI_27_TO_28_UPGRADE_ACCEPTANCE:'
 UPGRADE_28_MARKER = 'VUI_28_TO_29_UPGRADE_ACCEPTANCE:'
+UPGRADE_29_MARKER = 'VUI_29_TO_30_UPGRADE_ACCEPTANCE:'
+ROLLBACK_29 = 'VUI_29_TO_30_ROLLBACK: candidate active, SIGKILL, old pointer, backup, HTTPS and stored data verified'
 UPGRADE_MARKERS = {
     ('0.4.24', 'upgrade-0.4.23'): UPGRADE_23_MARKER,
     ('0.4.25', 'upgrade-0.4.24'): UPGRADE_24_MARKER,
@@ -40,6 +42,7 @@ UPGRADE_MARKERS = {
     ('0.4.27', 'upgrade-0.4.26'): UPGRADE_26_MARKER,
     ('0.4.28', 'upgrade-0.4.27'): UPGRADE_27_MARKER,
     ('0.4.29', 'upgrade-0.4.28'): UPGRADE_28_MARKER,
+    ('0.4.30', 'upgrade-0.4.29'): UPGRADE_29_MARKER,
 }
 
 
@@ -210,6 +213,9 @@ def validate_test_log(raw, expected_context):
         matches = [line for line in lines if marker in line]
         core._need(len(matches) == text.count(marker) == 1 and matches[0].startswith(marker + ' ')
                    and matches[0][len(marker):].strip(), f"UPGRADE_{context['role'][-2:]}_EVIDENCE_REQUIRED")
+        if marker == UPGRADE_29_MARKER:
+            core._need(lines.count(ROLLBACK_29) == text.count('VUI_29_TO_30_ROLLBACK:') == 1
+                       and lines.index(ROLLBACK_29) < lines.index(matches[0]), 'UPGRADE_29_ROLLBACK_REQUIRED')
 
 
 def validate_core_switch_evidence(raw_log):

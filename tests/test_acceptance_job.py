@@ -23,7 +23,7 @@ SUCCESS = b'test_actual_offline_installer_permissions_socket_and_autostart (test
 
 
 class RecipeTests(unittest.TestCase):
-    def test_legacy_matrices_preserved_and_29_includes_exact_public28(self):
+    def test_legacy_matrices_preserved_and_30_includes_exact_public29(self):
         current = job.matrix_for_version('0.4.22')['include']
         self.assertEqual([row['version'] for row in current], ['0.4.14', '0.4.15', '0.4.16', '0.4.17', '0.4.19', '0.4.20', '0.4.21'])
         future = job.matrix_for_version('0.4.23')['include']
@@ -54,7 +54,11 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(next_release[:-1], candidate)
         self.assertEqual(next_release[-1], {'version': '0.4.28',
             'source': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd', 'path': '.published-v0428', 'netlink': True})
-        for row in next_release:
+        current30 = job.matrix_for_version('0.4.30')['include']
+        self.assertEqual(current30[:-1], next_release)
+        self.assertEqual(current30[-1], {'version': '0.4.29',
+            'source': 'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e', 'path': '.published-v0429', 'netlink': True})
+        for row in current30:
             self.assertEqual(row['source'], core.BASELINES[row['version']])
             self.assertIs(type(row['netlink']), bool)
         for value in ('0.4.21', '00.4.22', 'v0.4.22', '0.4.22-rc1', True):
@@ -258,6 +262,19 @@ class JobTests(unittest.TestCase):
                         core.ReleaseAcceptanceError, f'UPGRADE_{old[-2:]}_EVIDENCE_REQUIRED'):
                     job.validate_test_log(header + bad + SUCCESS + footer, context)
             job.validate_test_log(header + marker + b' exact preservation evidence\n' + SUCCESS + footer, context)
+
+    def test_30_requires_rollback_before_upgrade_success(self):
+        identity = {**self.identity, 'version': '0.4.30', 'release_id': '0.4.30-' + SHA[:12]}
+        context = job._log_context(identity, 'upgrade-0.4.29', ACTIONS)
+        header = (job.HEADER + json.dumps(context) + '\n').encode()
+        footer = (job.FOOTER + '0\n').encode()
+        rollback = (job.ROLLBACK_29 + '\n').encode()
+        success = b'VUI_29_TO_30_UPGRADE_ACCEPTANCE: preservation verified\n'
+        for bad in (success, rollback, success + rollback, rollback * 2 + success,
+                    b'VUI_29_TO_30_ROLLBACK: incomplete\n' + success, rollback + success * 2):
+            with self.assertRaises(core.ReleaseAcceptanceError):
+                job.validate_test_log(header + bad + SUCCESS + footer, context)
+        job.validate_test_log(header + rollback + success + SUCCESS + footer, context)
 
     def test_run_test_rejects_false_identity_or_changed_copy_before_any_install_command(self):
         original = self.identity_path.read_bytes()

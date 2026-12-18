@@ -706,6 +706,8 @@ class OneClickSystemTests(unittest.TestCase):
                     self.assertEqual(saved_proxy['revision'], published_upgrade.yaml_state['revision'])
                     self.assertEqual(saved_proxy['execution_mode'], 'yaml')
                     self.assertIsNone(saved_proxy['active'])
+                if published_upgrade.old_version == '0.4.29':
+                    published_upgrade.interrupt_candidate(api, saved_proxy)
             # Rerunning with --upgrade checks/stages and makes a stopped backup.
             upgraded=(configured_setup_with_tty(upgrade_cmd,bootstrap_action='2',private_values=private_values) if os.getenv('VUI_SETUP_INSTALL') == '1' else
                       subprocess.run(upgrade_cmd,capture_output=True,text=True,timeout=300 if published_version else 120))
@@ -779,6 +781,10 @@ class OneClickSystemTests(unittest.TestCase):
                 self.assertEqual(api('/api/auth/login',{'username':admin_username,'password':password})[0],200)
                 self.assertEqual(api('/api/auth/me')[0],200)
                 global_menu_check(self,{**os.environ,'PYTHONDONTWRITEBYTECODE':'1'},exercise_start_stop=True)
+                if published_upgrade.old_version in ('0.4.28', '0.4.29'):
+                    wait_for_managed_https(lambda budget:api('/api/certificates', timeout=budget,
+                                           readiness=True, use_cookie=False),
+                                           readiness_diagnostics, private_values=private_values)
                 published_upgrade.verify_maintenance_fixture(api, private_values)
             if gate:
                 def login_again():

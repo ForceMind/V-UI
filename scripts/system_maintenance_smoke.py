@@ -360,11 +360,11 @@ def installed_core_read_capability(source, *, control=CONTROL, owner=0):
 
 
 def maintenance_long_duration(release_id):
-    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-'))
+    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-'))
 
 
 def netlink_systemd_enabled(release_id):
-    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-'))
+    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-'))
 
 
 def verified_upgrade_fixture_rows(actual, expected):
@@ -429,9 +429,9 @@ def installed_netlink_smoke(check, source, work, api, ca, cert, key, verified_ol
     assert os.getenv('VUI_SYSTEM_INSTALL_TEST') == '1'
     config = json.loads(Path('/etc/v-ui/service.json').read_bytes())
     if not netlink_systemd_enabled(config['release_id']):
-        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.29')
+        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.30')
     release = Path('/var/lib/v-ui/releases') / config['release_id']
-    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29'))
+    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30'))
     check.assertTrue(config['release_id'].startswith((source/'VERSION').read_text().strip()+'-'))
 
     def request(path, body=None, *, method=None, extra_headers=(), expected=200):
@@ -727,6 +727,8 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed28 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.29-'):
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed29 panel-child TLS TCP URI/YAML passed')
+    elif config['release_id'].startswith('0.4.30-'):
+        print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed30 panel-child TLS TCP URI/YAML passed')
     else:
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed22 panel-child TLS TCP URI/YAML passed')
 
@@ -950,54 +952,86 @@ def load(name):
     return value
 
 
-def interrupted_upgrade(ops, upgrade, daemon, store, config):
-    """Fresh hosted test only. Keep the trusted installer and its monitor intact.
-
-    Inject the kill inside the activation worker after it has stopped the
-    original panel, backed up, activated and written the not-ready config.
-    There is no fault switch on the installed CLI, API or daemon.
-    """
+def interrupted_upgrade(ops, upgrade, daemon, store, config, release):
+    """Hosted fault injection, outside installed CLI/API and daemon code."""
     run = upgrade.run
+    original = config['release_id']
+    target = release['release_id']
+    crossing = original != target
+    if crossing:
+        assert original == '0.4.29-eee144dbc01e' and release['version'] == '0.4.30'
+    # The old daemon cannot distinguish rollback from other installer failures.
+    # Obtain separate evidence from the actual supervisor before kit cleanup.
+    reader, writer = os.pipe()
     def interrupt(command, controller, **options):
-        if '--unattended-upgrade' in command:
-            assert command[:4] == [str(ops.PYTHON), '-B', '-E', '-S']
-            program = """import os, sys, signal
+        if '--unattended-upgrade' not in command:
+            return run(command, controller, **options)
+        assert command[:4] == [str(ops.PYTHON), '-B', '-E', '-S']
+        suite = Path(command[4]).parent
+        program = """import json, os, sys, signal
 from pathlib import Path
-sys.argv = sys.argv[1:]
+original, target = sys.argv[1:3]
+sys.argv = sys.argv[3:]
 suite = Path(sys.argv[0]).parent
 sys.path.insert(0, str(suite))
 import install_system as installer
 owner = os.getpid()
 reload_units = installer.service_support.reload
+wait = os.waitpid
+killed = []
+def observe(pid, options):
+    child, status = wait(pid, options)
+    if os.getpid() == owner and pid > 0 and os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL:
+        killed.append(child)
+    return child, status
 def stop_after_activation(manager):
     if os.getpid() != owner:
-        assert installer.saved_configuration()['ready'] is False
+        config = installer.saved_configuration()
+        assert config['ready'] is False
+        assert config['bootstrap_python'] == str(installer.ROOT / 'releases' / target / 'runtime/python/bin/python3')
         assert not installer.service_support.is_active(manager, 'v-ui.service')
-        (suite / 'worker-stopped').touch(exist_ok=False)
+        pointer = installer.as_service(['/bin/cat', str(installer.ROOT / 'CURRENT.json')], capture=True)
+        assert json.loads(pointer.stdout) == {'release_id': target, 'previous_id': original}
+        (suite / 'worker-stopped').write_text(str(os.getpid()))
         os.kill(os.getpid(), signal.SIGKILL)
     reload_units(manager)
 installer.service_support.reload = stop_after_activation
+os.waitpid = observe
 try:
     installer.main()
 except installer.UpgradeRolledBack:
-    assert (suite / 'worker-stopped').exists()
+    assert killed == [int((suite / 'worker-stopped').read_text())]
+    (suite / 'rollback-verified').touch(exist_ok=False)
     raise SystemExit(76)
 """
-            command = [str(ops.PYTHON), '-B', '-I', '-S', '-c', program, *command[4:]]
-        return run(command, controller, **options)
+        injected = [str(ops.PYTHON), '-B', '-I', '-S', '-c', program, original, target, *command[4:]]
+        try:
+            return run(injected, controller, **options)
+        finally:
+            if (suite / 'rollback-verified').is_file():
+                os.write(writer, b'R')
+            elif (suite / 'worker-stopped').is_file():
+                os.write(writer, b'K')
 
     failed = {'id': uuid.uuid4().hex, 'action': 'upgrade', 'state': 'queued', 'created_at': int(time.time())}
     store.write(failed)
     pid = os.fork()
     if pid == 0:
+        os.close(reader)
         upgrade.run = interrupt
         daemon.execute(ops, store, failed)
+    os.close(writer)
     _, status = os.waitpid(pid, 0)
+    with os.fdopen(reader, 'rb') as pipe:
+        proof = pipe.read(2)
+    if proof != b'R':
+        print('WORKER_KILLED' if proof == b'K' else 'ACTIVATION_UNCONFIRMED', file=sys.stderr)
+        raise AssertionError('No supervised rollback proof')
     row = store.read(failed['id'])
     assert os.waitstatus_to_exitcode(status) == 0 and row['state'] == 'failed'
     if row.get('error') in ('MAINTENANCE_FAILED','MAINTENANCE_UPGRADE_RECOVERY_REQUIRED'):
         print(row['error'], file=sys.stderr)
-    assert row['error'] == 'MAINTENANCE_UPGRADE_ROLLED_BACK'
+    assert row['error'] == ('MAINTENANCE_FAILED' if crossing else 'MAINTENANCE_UPGRADE_ROLLED_BACK')
     print('ROLLBACK_TASK_VERIFIED', file=sys.stderr)
     assert not os.path.lexists(ops.CONFIG.parent / '.install-transaction.json')
     assert ops.decode_json(ops.trusted_bytes(ops.CONFIG, 16384)) == config
@@ -1033,8 +1067,8 @@ def root_candidate_fixture(kit, pin, *, interrupt=False):
         return hashlib.sha256(blob).hexdigest()
     upgrade.download = fixed_transport
     daemon.load = lambda name: types_upgrade if name == 'maintenance_upgrade' else None
-    # The real worker/store finalizes the persisted task. Only trusted candidate
-    # transport and same-version selection are injected in this disposable test.
+    # The real worker/store finalizes the task. Use the pinned candidate kit
+    # for both same-version activation and the public-to-candidate rollback test.
     import types
     types_upgrade = types.SimpleNamespace(upgrade=lambda controller: upgrade.install_release(controller, config, version, pin))
     store = daemon.Store(ops)
@@ -1056,7 +1090,7 @@ def root_candidate_fixture(kit, pin, *, interrupt=False):
     ops.verify_installation()
     upgrade.download = fixed_transport
     if interrupt:
-        interrupted_id = interrupted_upgrade(ops, upgrade, daemon, store, config)
+        interrupted_id = interrupted_upgrade(ops, upgrade, daemon, store, config, release)
         print(json.dumps({'id': interrupted_id}))
         return
     row = {'id': uuid.uuid4().hex, 'action': 'upgrade', 'state': 'queued', 'created_at': int(time.time())}
