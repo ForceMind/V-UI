@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "version": "0.4.30",
-  "product_commit": "289aff2b6efd02eccce627b395e19e2cd2c72f53",
+  "version": "0.4.31",
+  "product_commit": "5802afd7d1460af3fcb075da666b86416f78380e",
   "install_contract": "parallel-v1",
   "browser_policy": "unverified-non-browser-v1"
 }
