@@ -693,10 +693,11 @@ class PublishedDNSMigrationTests(unittest.TestCase):
             for fresh in (False,True):
                 with self.subTest(fresh=fresh),self.data(modern=True,fresh_binding=fresh) as new:
                     self.assertEqual(self.snapshot(new,after=True),before)
+                    self.assertEqual(self.snapshot(new,after=True,target='0.4.30'),before)
                     with self.assertRaises(AssertionError):self.snapshot(new)
                     with self.assertRaises(AssertionError):self.snapshot(new,after=True,target='0.4.22')
             with self.assertRaises(AssertionError):self.snapshot(old,after=True)
-        for target in ('0.4.30','v0.4.23',None):
+        for target in ('0.4.31','v0.4.23',None):
             with self.assertRaises(AssertionError):snapshot_program('0.4.22',target)
         with self.assertRaises(AssertionError):snapshot_program('0.4.23','0.4.23')
 
