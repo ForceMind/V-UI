@@ -1,22 +1,21 @@
 # 当前开发交接
 
-更新：2026-12-17。已公开 v0.4.29。应先按[路线图](../ROADMAP.md)确认开发批次，按[发布记录](RELEASING.md#当前稳定版)核对现行应用来源。计划、准确源码、CI、正式发布和生产部署分别记账。
+更新：2026-12-18。已公开 v0.4.30。应先按[路线图](../ROADMAP.md)确认开发批次，按[发布记录](RELEASING.md#当前稳定版)核对现行应用来源。计划、准确源码、CI、正式发布和生产部署分别记账。
 
 ## 本次接手基线
 
 | 身份 | 核验结果 |
 | --- | --- |
-| 正式应用 | [v0.4.29](https://github.com/ForceMind/V-UI/releases/tag/v0.4.29)，应用源 eee144dbc01eac3b4d1e9424d81e8a463ee74b6e，19 项附件匿名核验 |
-| 产品冻结点 | 451c641af32620d470cd9c3d0b02c197d6f91a3c，发行源仅追加路线图、本版策略及说明 |
-| 应用验收 | 九组主线 Actions、四目标、隔离新装和 14 个公开旧版升级。 [安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50098220306/attempts/3) |
-| 短入口 | 固定 v0.4.29 安装器和完整清单。 [发布记录](RELEASING.md#当前稳定版) |
+| 正式应用 | [v0.4.30](https://github.com/ForceMind/V-UI/releases/tag/v0.4.30)，应用源 a1a32d9971f165efdf943459d025395027bd5856，冻结点 289aff2 |
+| 发行与短入口 | [验收记录](../ROADMAP.md#已发布-v0430)，入口源 abf0fb50f91560a7cc124e1a769edb1c6aba766a |
 | 独立实验 | [D2 #167](https://github.com/ForceMind/V-UI/pull/167)仍为草稿；固定核心实验 13 项通过、22 项失败、5 项未执行，产品 UDP 中转继续关闭 |
 
 这些 SHA 是接手时的观察值。实施、审查或合并前重新核对远端分支、开放 PR、未提交内容及准确检查，不把本页值当作永久 HEAD。
 
 ## 当前已交付与增量范围
 
-- 短入口主线 `145d6f9` [默认安装验收](https://github.com/ForceMind/V-UI/actions/runs/50123817484/attempts/2)通过。主线 `ce679f4` 已通过九组 Actions 和四目标校验，v0.4.30 候选按[当前计划](../ROADMAP.md#当前计划)验收公开 v0.4.29 中断回退和再次升级。[一键诊断与升级失联恢复](OPERATIONS.md#开发版一键诊断)尚未发布。开发提交 `c5d51a2` 的[新装日志](https://github.com/ForceMind/V-UI/actions/runs/50129742696/job/154574094969)归档 `17155598746` 已核对 SHA-256、`VUI_DIAGNOSTICS` 和 `VUI_UPGRADE_INTERRUPTION`，覆盖范围见[路线图](../ROADMAP.md#当前计划)。未授权生产变更。
+- v0.4.30 已交付一键诊断和远程升级失联恢复。系统 Python 正常更新后仍可能触发安装校验拒绝，导致菜单与维护服务不可用。
+- v0.4.31 在 dev 开发 `v-ui doctor`，验收范围见[当前计划](../ROADMAP.md#当前计划)。开发阶段沿用现有版本及公开安装指针，正式候选另行准备。禁止用重写整个安装基线或跳过校验的方式恢复。
 
 - P2 管理员 Cloudflare DNS-01、通配符、绑定、清理与私有备份兼容已随 v0.4.23 交付。v0.4.28 交互首装支持 Cloudflare DNS-01。
 - P3 独立核心更新、回退、持久任务、远程用途授权及双域恢复已随 v0.4.24 交付。组件仍按当前应用来源和平台核对资格。

@@ -415,6 +415,72 @@ def wait_installed_admin_identity(api, expected_username, *, timeout=20):
         return identity
 
 
+def doctor_smoke(check, probe):
+    """Fresh ephemeral runner only. Do not modify the OS Python executable."""
+    if (os.geteuid() == 0 or os.getenv('GITHUB_ACTIONS') != 'true'
+            or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
+            or os.getenv('GITHUB_REPOSITORY') != 'ForceMind/V-UI'
+            or os.getenv('VUI_SYSTEM_INSTALL_TEST') != '1'
+            or os.getenv('VUI_EXISTING_INSTALL_TEST') != '1'
+            or os.getenv('VUI_PUBLISHED_INSTALL_VERSION')):
+        raise AssertionError('Fresh hosted installation required')
+    receipt = CONTROL / 'ops-control.json'
+    original = receipt.read_bytes()
+    data = json.loads(original)
+    unit = 'v-ui-maintenance.service'
+    command = ['sudo', '/usr/local/sbin/v-ui', 'doctor']
+
+    def write(path, raw):
+        subprocess.run(['sudo', 'tee', str(path)], input=raw, stdout=subprocess.DEVNULL,
+                       timeout=10, check=True)
+
+    def refused(cmd):
+        check.assertNotEqual(subprocess.run(cmd, timeout=40).returncode, 0)
+        check.assertEqual(receipt.read_bytes(), original)
+
+    subprocess.run(command, timeout=40, check=True)
+    check.assertEqual(receipt.read_bytes(), original)
+    refused(['sudo', 'flock', '-n', '/run/lock/v-ui-install.lock', *command[1:]])
+    subprocess.run(['sudo', 'systemctl', 'stop', unit], check=True, timeout=50)
+    worker = CONTROL / 'ops_worker.py'
+    raw = worker.read_bytes()
+    try:
+        write(worker, raw + b'\n# unexpected change\n')
+        refused(command)
+    finally:
+        write(worker, raw)
+    check.assertFalse(list(CONTROL.glob('ops-control.before-*.json')))
+    # Upgrade only the hosted runner's OS interpreter when updates exist.
+    pkg = Path('/usr/bin/python3').resolve().name + '-minimal'
+    subprocess.run(['sudo', 'env', 'NEEDRESTART_MODE=l', 'DEBIAN_FRONTEND=noninteractive',
+                    'apt-get', '-y', '--only-upgrade', 'install', pkg], timeout=150, check=True)
+    actual = hashlib.sha256(Path('/usr/bin/python3').read_bytes()).hexdigest()
+    stale = data
+    if actual == data['interpreter_sha256']:
+        print('VUI_DOCTOR_FIXTURE: current distro Python, simulated stale receipt')
+        stale = dict(data, interpreter_sha256='0' * 64)
+    else:
+        print('VUI_DOCTOR_FIXTURE: distribution updated the actual interpreter')
+    prior = (json.dumps(stale, sort_keys=True, indent=2) + '\n').encode()
+    write(receipt, prior)
+    check.assertNotEqual(subprocess.run(['systemctl','is-active','--quiet',unit]).returncode, 0)
+    with subprocess.Popen(command) as process:
+        try:
+            probe()
+            process.wait(timeout=180)
+            check.assertEqual(process.returncode, 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+    check.assertEqual(json.loads(receipt.read_bytes()), dict(data, interpreter_sha256=actual))
+    saved, = CONTROL.glob('ops-control.before-*.json')
+    check.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
+    check.assertEqual(subprocess.check_output(['sudo','cat',str(saved)]), prior)
+    check.assertTrue(invoke({'protocol':1,'operation':'status'})['ready'])
+    subprocess.run(command, timeout=40, check=True)
+    check.assertEqual(list(CONTROL.glob('ops-control.before-*.json')), [saved])
+
+
 def installed_netlink_smoke(check, source, work, api, ca, cert, key, verified_old_nodes, private_values, *,
                             expected_username, login_again=None):
     """Run only after original data/upgrade assertions on an empty hosted runner.
@@ -660,8 +726,29 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
                 process.start(client_port)
                 marker='installed-netlink-'+source_format
                 check.assertEqual(https_through(client_port,'127.0.0.1',target_port,ca,marker,protocol='socks5h'),(200,BODY))
+                if (source_format == 'uri' and os.getenv('VUI_EXISTING_INSTALL_TEST') == '1'
+                        and not os.getenv('VUI_PUBLISHED_INSTALL_VERSION')):
+                    def probe():
+                        check.assertEqual(https_through(client_port, '127.0.0.1', target_port, ca,
+                            'doctor-live', protocol='socks5h'), (200, BODY))
+                        check.assertEqual(request('/api/auth/me'), admin_identity_before)
+                    doctor_smoke(check, probe)
+                    check.assertEqual(witness('sing-box', state['sing-box'], sing), sing_witness)
+                    check.assertEqual(witness('xray', xray_before, xray), xray_witness)
+                    check.assertTrue(request('/api/maintenance/status', extra_headers=bearer)['ready'])
+                    fresh = grant_cli('create','diagnose','600')
+                    try:
+                        auth = request('/api/maintenance/exchange', {'grant':fresh['link'].split('#grant=',1)[1]})
+                        headers = ['Authorization: Bearer '+auth['token']]
+                        check.assertTrue(request('/api/maintenance/status', extra_headers=headers)['ready'])
+                    finally:
+                        grant_cli('revoke',str(fresh['id']))
+                    print('VUI_DOCTOR: stale receipt, verified package, lock and drift refusal, live HTTPS, both core identities, old and new maintenance sessions OK')
                 process.stop()
-            check.assertEqual([path for _,_,path in traffic.snapshot()],['/installed-netlink-uri','/installed-netlink-clash-yaml'])
+            paths = ['/installed-netlink-uri', '/installed-netlink-clash-yaml']
+            if os.getenv('VUI_EXISTING_INSTALL_TEST') == '1' and not os.getenv('VUI_PUBLISHED_INSTALL_VERSION'):
+                paths.insert(1, '/doctor-live')
+            check.assertEqual([path for _,_,path in traffic.snapshot()], paths)
         check.assertEqual(request('/api/cores/status')['xray'],xray_before)
         check.assertEqual(witness('xray',xray_before,xray),xray_witness)
         xray_after=next(row for row in request('/api/inbounds') if row['id']==xray['id'])

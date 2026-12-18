@@ -5,4 +5,71 @@ export PATH
 if [ "$(id -u)" -ne 0 ]; then
     exec sudo -- /usr/local/sbin/v-ui "$@"
 fi
+# Doctor entry
+if [ "$1" = doctor ]; then
+    [ "$#" -eq 1 ] || exit 2
+    exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C /bin/bash -s <<'DOCTOR'
+set -Eeuo pipefail
+umask 077
+cd /
+stage=安装记录
+trap 'echo "doctor 拒绝修复：$stage 校验失败。请检查受信安装与系统软件包。" >&2' ERR
+ctl=/usr/local/lib/v-ui
+receipt=$ctl/ops-control.json
+# Authenticate the controller before importing it, even on a healthy host.
+for f in /usr /usr/local /usr/local/lib "$ctl" "$receipt" "$ctl/system_ops.py"; do
+    [[ ! -L $f && $(stat -c %u "$f") = 0 ]]
+    (( (8#$(stat -c %a "$f") & 022) == 0 ))
+done
+[[ -f $receipt && -f $ctl/system_ops.py ]]
+hash() { sha256sum "$1" | cut -d' ' -f1; }
+recorded() { awk -F'"' -v key="$1" '$2 == key {print $4}' "$receipt"; }
+[[ $(hash "$ctl/system_ops.py") = "$(recorded "$ctl/system_ops.py")" ]]
+[[ $(hash /usr/local/sbin/v-ui) = "$(recorded /usr/local/sbin/v-ui)" ]]
+original=$(hash "$receipt")
+stage=解释器路径
+py=$(readlink -e /usr/bin/python3)
+[[ $py = "$(recorded interpreter_resolved)" && -f $py && -x $py ]]
+[[ $(stat -c %u /usr/bin/python3) = 0 && $(stat -c %u "$py") = 0 ]]
+(( (8#$(stat -c %a "$py") & 022) == 0 ))
+actual=$(hash "$py")
+old=$(recorded interpreter_sha256)
+[[ $old =~ ^[0-9a-f]{64}$ ]]
+if [[ $actual != "$old" ]]; then
+    stage=系统软件包
+    [[ $py =~ ^/usr/bin/python3\.[0-9]+$ ]]
+    pkg=$(basename "$py")-minimal
+    [[ $(dpkg-query -S "$py") = "$pkg: $py" ]]
+    ver=$(dpkg-query -W -f='${Version}' "$pkg")
+    arch=$(dpkg --print-architecture)
+    spec="$pkg:$arch=$ver"
+    [[ $(dpkg-query -W -f='${Status} ${Architecture}' "$pkg") = "install ok installed $arch" ]]
+    work=$(mktemp -d /var/tmp/vui-doctor.XXXXXXXX)
+    trap 'rm -f -- "$work"/{*.deb,meta,verify,ref}; rmdir -- "$work"' EXIT
+    cd "$work"
+    echo "核对系统 Python 包 $spec"
+    apt-cache show "$spec" > meta
+    grep -Eq '^Maintainer: (Ubuntu |Debian )' meta
+    expected=$(awk '/^SHA256: /{print $2}' meta | sort -u)
+    [[ $expected =~ ^[0-9a-f]{64}$ ]]
+    timeout 120 apt-get -o APT::Get::AllowUnauthenticated=false download "$spec" </dev/null
+    deb=(*.deb)
+    [[ ${#deb[@]} = 1 && $(hash "${deb[0]}") = "$expected" ]]
+    dpkg-deb --fsys-tarfile "${deb[0]}" | tar -xOf - ".$py" > ref
+    [[ $(hash ref) = "$actual" ]]
+    dpkg -V "$pkg" python3-minimal > verify
+    [[ ! -s verify ]]
+    cd /
+fi
+stage=执行前复核
+[[ $(readlink -e /usr/bin/python3) = "$py" && $(hash "$py") = "$actual" ]]
+[[ $(hash "$ctl/system_ops.py") = "$(recorded "$ctl/system_ops.py")" ]]
+[[ $(hash "$receipt") = "$original" ]]
+trap - ERR
+/usr/bin/python3 -B -I -S - "$actual" "$original" <<'PY'
+import runpy, sys
+sys.exit(runpy.run_path('/usr/local/lib/v-ui/system_ops.py')['doctor'](*sys.argv[1:]))
+PY
+DOCTOR
+fi
 exec /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/ LANG=C LC_ALL=C /usr/bin/python3 -B -I -S /usr/local/lib/v-ui/system_ops.py "$@"

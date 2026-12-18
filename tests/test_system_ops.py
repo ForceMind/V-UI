@@ -131,6 +131,48 @@ class TrustTests(unittest.TestCase):
             self.assertTrue(all('/var/lib/v-ui' not in str(call.args[0]) for call in read.call_args_list))
             return result
 
+    def test_doctor_refuses_unverified_changes_without_writing(self):
+        for change in ('package', 'receipt', 'path', 'helper', 'config', 'transaction', 'bad_digest'):
+            receipt, payloads, python = self.receipt()
+            expected = receipt['interpreter_sha256']
+            receipt['interpreter_sha256'] = '0' * 64
+            if change == 'path':
+                receipt['interpreter_resolved'] = '/usr/bin/other'
+            if change == 'helper':
+                payloads[str(ops.WORKER)] += b'unknown'
+            if change == 'config':
+                payloads[str(ops.CONFIG)] += b' '
+            if change == 'bad_digest':
+                receipt['interpreter_sha256'] = 'invalid'
+            raw = json.dumps(receipt).encode()
+            payloads[str(ops.RECEIPT)] = raw
+            with self.subTest(change=change), ExitStack() as stack:
+                stack.enter_context(patch.object(ops, 'trusted_bytes', side_effect=lambda p, limit: payloads[str(p)]))
+                stack.enter_context(patch.object(ops, 'trusted_executable', return_value=python))
+                stack.enter_context(patch.object(ops.os.path, 'lexists', return_value=change == 'transaction'))
+                save = stack.enter_context(patch.object(ops, '_save_doctor_file'))
+                with self.assertRaises(ops.Refused):
+                    ops._doctor_refresh('1' * 64 if change == 'package' else expected,
+                                        '2' * 64 if change == 'receipt' else hashlib.sha256(raw).hexdigest())
+                save.assert_not_called()
+
+    def test_doctor_publication_failure_keeps_original_and_private_backup(self):
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+            root = Path(temp)
+            path = root / 'receipt'
+            path.write_bytes(b'original')
+            stack.enter_context(patch.object(ops, 'CONTROL', root))
+            stack.enter_context(patch.object(ops, 'RECEIPT', path))
+            stack.enter_context(patch.object(ops, 'trusted_directory', plain_directory))
+            saved = root / 'saved'
+            ops._save_doctor_file(path.read_bytes(), saved, 0o600)
+            with patch.object(ops.os, 'replace', side_effect=OSError), self.assertRaises(OSError):
+                ops._save_doctor_file(b'updated', path, 0o644)
+            self.assertEqual(saved.read_bytes(), b'original')
+            self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
+            self.assertEqual(path.read_bytes(), b'original')
+            self.assertEqual(set(root.iterdir()), {saved, path})
+
     def test_receipt_binds_fixed_assets_and_never_reads_user_data(self):
         receipt, payloads, python = self.receipt()
         self.assertEqual(self.verify(receipt, payloads, python), ('systemd', ACCOUNT))

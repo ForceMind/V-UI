@@ -1,12 +1,16 @@
 # 开发路线与当前进度
 
-更新：2026-12-17。此文件是当前开发顺序与阶段状态的唯一清单；使用方法见[文档首页](docs/README.md)，准确发布证据见[版本记录](docs/RELEASING.md#当前稳定版)，旧路线和阶段原文见[历史索引](docs/history/README.md)。
+更新：2026-12-18。此文件是当前开发顺序与阶段状态的唯一清单；使用方法见[文档首页](docs/README.md)，准确发布证据见[版本记录](docs/RELEASING.md#当前稳定版)，旧路线和阶段原文见[历史索引](docs/history/README.md)。
 
 ## 当前计划
 
-**v0.4.30 发布候选**以已验收主线 [ce679f4](https://github.com/ForceMind/V-UI/commit/ce679f40d22d2e9515f6a6fe8722fd7b7e51d328) 为基线。基线[安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50198614459)及四目标均已通过。候选在 dev 独立验收九组 Actions、同轮构建、新装和 15 个公开旧版升级，以及四目标同源制品。
+**v0.4.31 开发中**。基于 `abf0fb5` 在 dev 增加 `v-ui doctor`。系统 Python 更新后，先核验软件包、固定路径及全部受管文件。只允许修复已证明来源的解释器摘要变化。备份原记录，遇到未知变化或锁冲突即拒绝。仅恢复远程维护服务，保持面板和节点运行。
 
-重点验收公开 v0.4.29 保数据升级。候选激活后强制中断工作进程，先验证旧版自动回退、备份、HTTPS、原任务和业务数据，再重试升级并核对新旧来源。结果以准确候选提交的 Actions 收据为准。暂不发布或升级生产。 [候选说明](docs/RELEASE_NOTES.md)
+验收使用准确 dev 提交的隔离 Actions，检查拒绝时记录未变、修复后维护授权与状态可用、面板和核心进程及真实流量连续。暂不发布或操作生产。D2 #167 维持受阻草稿。
+
+## 已发布 v0.4.30
+
+[正式版](https://github.com/ForceMind/V-UI/releases/tag/v0.4.30) 冻结于 `289aff2`，发行源 `a1a32d9`。九组 Actions、四目标同源与[第二轮安装矩阵 17/17](https://github.com/ForceMind/V-UI/actions/runs/50227587221/attempts/2)通过，包括公开 v0.4.29 中断回退与保数据重试。已核对标签、19 项摘要和 latest。[短入口实装](https://github.com/ForceMind/V-UI/actions/runs/50237969695)对应 `abf0fb5`。浏览器未验证。
 
 | 顺序 | 交付 | 完成条件 |
 | --- | --- | --- |
@@ -34,7 +38,7 @@ W1 完整环境诊断、真实 Cloudflare 整机签发及其他外部环境验�
 
 ## 当前增量：安装、诊断与交付优化
 
-公开稳定版为 v0.4.29。P2 DNS 管理、P3 核心独立维护、P4 静态 YAML 应用及 P5 的限定 XHTTP 分享已交付，详细范围见[兼容矩阵](docs/COMPATIBILITY.md)。它们不因新增优化计划重新成为“尚未实现”。
+公开稳定版为 v0.4.30。P2 DNS 管理、P3 核心独立维护、P4 静态 YAML 应用及 P5 的限定 XHTTP 分享已交付，详细范围见[兼容矩阵](docs/COMPATIBILITY.md)。它们不因新增优化计划重新成为“尚未实现”。
 
 [优化与融合实施方案](docs/V2RAY_AGENT_INTEGRATION_PLAN.md)把 v2ray-agent 的流程与失败场景映射到现有模块，增量工作包编号如下。此表登记本轮范围。实现、审查、准确 CI 和发行记录见下方交接表。
 

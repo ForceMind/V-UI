@@ -260,6 +260,8 @@ class OneClickSystemTests(unittest.TestCase):
             self.assertEqual(os.getenv('GITHUB_ACTIONS'),'true')
             self.assertEqual(os.getenv('RUNNER_ENVIRONMENT'),'github-hosted')
             self.assertEqual(os.getenv('GITHUB_REPOSITORY'),'ForceMind/V-UI')
+            if not published_version and os.getenv('VUI_EXISTING_INSTALL_TEST') == '1' and os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1':
+                subprocess.run(['sudo','apt-get','-o','Acquire::Retries=2','update'], check=True, timeout=180)
         with ExitStack() as stack:
             work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='vui-system-test-')))
             ca, cert, key = certificate_files(work, 'installer')

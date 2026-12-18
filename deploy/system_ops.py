@@ -223,7 +223,10 @@ def fixed_files(manager):
 
 
 def verify_installation():
-    receipt = decode_json(trusted_bytes(RECEIPT, MAX_JSON))
+    return _check_installation(decode_json(trusted_bytes(RECEIPT, MAX_JSON)))
+
+
+def _check_installation(receipt, verified_hash=None):
     if (set(receipt) != {'schema', 'service_manager', 'system_python', 'interpreter_resolved',
                         'interpreter_sha256', 'files'}
             or type(receipt['schema']) is not int or receipt['schema'] != 1
@@ -247,7 +250,7 @@ def verify_installation():
     checksum = receipt['interpreter_sha256']
     if (receipt['interpreter_resolved'] != str(python) or not isinstance(checksum, str)
             or not HEX.fullmatch(checksum)
-            or hashlib.sha256(trusted_bytes(python, 32_000_000)).hexdigest() != checksum):
+            or hashlib.sha256(trusted_bytes(python, 32_000_000)).hexdigest() != (verified_hash or checksum)):
         raise Refused('OS interpreter changed; refresh maintenance receipt')
     config = decode_json(values[str(CONFIG)])
     if config.get('ready') is not True or config.get('service_manager') != manager:
@@ -1837,7 +1840,7 @@ def menu():
                 else:
                     terminal_grants()
             except (Exception, KeyboardInterrupt):
-                print('系统维护请求未完成；已登记任务不会因终端退出取消，请通过面板查询。')
+                print('系统维护请求未完成；已登记任务不会因终端退出取消，请通过面板查询。可运行 v-ui doctor 检查。')
             continue
         if action in ('network', 'open-port'):
             try:
@@ -1934,12 +1937,96 @@ def menu():
                 if isinstance(error, Refused) and str(error) == 'another installer or maintenance operation is running':
                     print('已有维护任务在执行。请等待原任务完成，再用 1 核对服务。')
                 else:
-                    print('操作未完成或状态无法确认。请检查受信安装与服务；不会自动恢复启动。')
+                    print('操作未完成或状态无法确认。请检查受信安装与服务；不会自动恢复启动。可运行 v-ui doctor 检查。')
                     print('用 1 核对服务。')
                     if action in RECOVERY_HINTS:
                         print(RECOVERY_HINTS[action])
             if cancelled:
                 return 128 + cancelled[0]
+
+
+def _save_doctor_file(raw, destination, mode):
+    fd, name = tempfile.mkstemp(prefix='.doctor-', dir=CONTROL)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+            os.fchmod(stream.fileno(), mode)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if destination == RECEIPT:
+            os.replace(name, destination)
+        else:
+            os.link(name, destination)
+        with trusted_directory(CONTROL) as directory:
+            os.fsync(directory)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _doctor_refresh(verified_hash, receipt_hash):
+    # Called under installer exclusion. Never trust a digest from a CLI option.
+    raw = trusted_bytes(RECEIPT, MAX_JSON)
+    if hashlib.sha256(raw).hexdigest() != receipt_hash:
+        raise Refused('receipt changed during package verification')
+    record = decode_json(raw)
+    if record.get('service_manager') != 'systemd':
+        raise Refused('systemd required')
+    if os.path.lexists(CONFIG.parent / '.install-transaction.json'):
+        raise Refused('installation in progress')
+    _check_installation(record, verified_hash)
+    if record['interpreter_sha256'] == verified_hash:
+        return False
+    updated = dict(record, interpreter_sha256=verified_hash)
+    payload = (json.dumps(updated, sort_keys=True, indent=2) + '\n').encode()
+    if len(payload) > MAX_JSON:
+        raise Refused('receipt too large')
+    saved = CONTROL / ('ops-control.before-' + uuid.uuid4().hex + '.json')
+    _save_doctor_file(raw, saved, 0o600)
+    print('原维护记录已保存', saved, flush=True)
+    if trusted_bytes(saved, MAX_JSON) != raw or trusted_bytes(RECEIPT, MAX_JSON) != raw:
+        raise Refused('receipt changed')
+    _check_installation(updated)
+    _save_doctor_file(payload, RECEIPT, 0o644)
+    if trusted_bytes(RECEIPT, MAX_JSON) != payload:
+        raise Refused('receipt publication failed')
+    verify_installation()
+    return True
+
+
+def doctor(verified_hash, receipt_hash):
+    stage = '受管文件或安装锁'
+    try:
+        if (os.geteuid() or not sys.flags.isolated or not sys.flags.no_site
+                or not sys.dont_write_bytecode or not HEX.fullmatch(verified_hash)
+                or not HEX.fullmatch(receipt_hash)):
+            raise Refused('fixed entry required')
+        with installation_lock():
+            stage = '系统 Python 和受管文件'
+            if hashlib.sha256(trusted_bytes(Path('/proc/self/exe').resolve(strict=True),
+                                            32_000_000)).hexdigest() != verified_hash:
+                raise Refused('interpreter changed')
+            changed = _doctor_refresh(verified_hash, receipt_hash)
+        print('已更新系统 Python 校验记录。' if changed else '受管文件校验通过。', flush=True)
+        stage = '远程维护服务'
+        # An active daemon reloads its receipt when idle. Never interrupt a task.
+        subprocess.run([str(SYSTEMCTL), 'start', 'v-ui-maintenance.service'],
+                       check=True, env=ENV, timeout=COMMAND_TIMEOUT, stdin=subprocess.DEVNULL)
+        client = fixed_module('maintenance_client')
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                result = client.request({'protocol': 1, 'operation': 'status'})
+                if result.get('ready') is True and result.get('services', {}).get('v-ui.service') == 'active':
+                    print('维护接口正常，面板运行中。')
+                    return 0
+            except client.MaintenanceUnavailable:
+                pass
+            if time.monotonic() >= deadline:
+                raise Refused('maintenance unavailable')
+            time.sleep(1)
+    except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print('doctor 已停止，请检查' + stage + '。未请求重启面板或核心。', file=sys.stderr)
+        return 1
 
 
 def main():
