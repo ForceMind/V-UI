@@ -360,11 +360,11 @@ def installed_core_read_capability(source, *, control=CONTROL, owner=0):
 
 
 def maintenance_long_duration(release_id):
-    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-'))
+    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-'))
 
 
 def netlink_systemd_enabled(release_id):
-    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-'))
+    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-'))
 
 
 def verified_upgrade_fixture_rows(actual, expected):
@@ -415,15 +415,26 @@ def wait_installed_admin_identity(api, expected_username, *, timeout=20):
         return identity
 
 
-def doctor_smoke(check, probe):
-    """Fresh ephemeral runner only. Do not modify the OS Python executable."""
+def doctor_case(candidate):
+    if os.getenv('VUI_NETLINK_SYSTEMD_TEST') != '1' or os.getenv('VUI_SETUP_INSTALL'):
+        return False
+    old = os.getenv('VUI_PUBLISHED_INSTALL_VERSION')
+    upgrade = os.getenv('VUI_PUBLISHED_UPGRADE_SOURCE')
+    if not old and not upgrade:
+        return os.getenv('VUI_EXISTING_INSTALL_TEST') == '1'
+    return (candidate == '0.4.31' and old == '0.4.30' and bool(upgrade)
+            and os.getenv('VUI_RELEASE_COMMIT') == 'a1a32d9971f165efdf943459d025395027bd5856'
+            and not os.getenv('VUI_EXISTING_INSTALL_TEST'))
+
+
+def doctor_smoke(check, probe, candidate):
+    """Isolated new install or pinned public upgrade only. Do not modify the OS Python executable."""
     if (os.geteuid() == 0 or os.getenv('GITHUB_ACTIONS') != 'true'
             or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'
             or os.getenv('GITHUB_REPOSITORY') != 'ForceMind/V-UI'
             or os.getenv('VUI_SYSTEM_INSTALL_TEST') != '1'
-            or os.getenv('VUI_EXISTING_INSTALL_TEST') != '1'
-            or os.getenv('VUI_PUBLISHED_INSTALL_VERSION')):
-        raise AssertionError('Fresh hosted installation required')
+            or not doctor_case(candidate)):
+        raise AssertionError('Isolated hosted doctor case required')
     receipt = CONTROL / 'ops-control.json'
     original = receipt.read_bytes()
     data = json.loads(original)
@@ -495,10 +506,11 @@ def installed_netlink_smoke(check, source, work, api, ca, cert, key, verified_ol
     assert os.getenv('VUI_SYSTEM_INSTALL_TEST') == '1'
     config = json.loads(Path('/etc/v-ui/service.json').read_bytes())
     if not netlink_systemd_enabled(config['release_id']):
-        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.30')
+        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.31')
     release = Path('/var/lib/v-ui/releases') / config['release_id']
-    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30'))
-    check.assertTrue(config['release_id'].startswith((source/'VERSION').read_text().strip()+'-'))
+    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31'))
+    candidate_version = (source/'VERSION').read_text().strip()
+    check.assertTrue(config['release_id'].startswith(candidate_version+'-'))
 
     def request(path, body=None, *, method=None, extra_headers=(), expected=200):
         status, raw = api(path,body,method=method,extra_headers=extra_headers,timeout=20)
@@ -726,13 +738,12 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
                 process.start(client_port)
                 marker='installed-netlink-'+source_format
                 check.assertEqual(https_through(client_port,'127.0.0.1',target_port,ca,marker,protocol='socks5h'),(200,BODY))
-                if (source_format == 'uri' and os.getenv('VUI_EXISTING_INSTALL_TEST') == '1'
-                        and not os.getenv('VUI_PUBLISHED_INSTALL_VERSION')):
+                if source_format == 'uri' and doctor_case(candidate_version):
                     def probe():
                         check.assertEqual(https_through(client_port, '127.0.0.1', target_port, ca,
                             'doctor-live', protocol='socks5h'), (200, BODY))
                         check.assertEqual(request('/api/auth/me'), admin_identity_before)
-                    doctor_smoke(check, probe)
+                    doctor_smoke(check, probe, candidate_version)
                     check.assertEqual(witness('sing-box', state['sing-box'], sing), sing_witness)
                     check.assertEqual(witness('xray', xray_before, xray), xray_witness)
                     check.assertTrue(request('/api/maintenance/status', extra_headers=bearer)['ready'])
@@ -746,7 +757,7 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
                     print('VUI_DOCTOR: stale receipt, verified package, lock and drift refusal, live HTTPS, both core identities, old and new maintenance sessions OK')
                 process.stop()
             paths = ['/installed-netlink-uri', '/installed-netlink-clash-yaml']
-            if os.getenv('VUI_EXISTING_INSTALL_TEST') == '1' and not os.getenv('VUI_PUBLISHED_INSTALL_VERSION'):
+            if doctor_case(candidate_version):
                 paths.insert(1, '/doctor-live')
             check.assertEqual([path for _,_,path in traffic.snapshot()], paths)
         check.assertEqual(request('/api/cores/status')['xray'],xray_before)
@@ -814,6 +825,8 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed28 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.29-'):
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed29 panel-child TLS TCP URI/YAML passed')
+    elif config['release_id'].startswith('0.4.31-'):
+        print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed31 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.30-'):
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed30 panel-child TLS TCP URI/YAML passed')
     else:

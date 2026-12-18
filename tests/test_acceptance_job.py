@@ -58,7 +58,11 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(current30[:-1], next_release)
         self.assertEqual(current30[-1], {'version': '0.4.29',
             'source': 'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e', 'path': '.published-v0429', 'netlink': True})
-        for row in current30:
+        current31 = job.matrix_for_version('0.4.31')['include']
+        self.assertEqual(current31[:-1], current30)
+        self.assertEqual(current31[-1], {'version': '0.4.30',
+            'source': 'a1a32d9971f165efdf943459d025395027bd5856', 'path': '.published-v0430', 'netlink': True})
+        for row in current31:
             self.assertEqual(row['source'], core.BASELINES[row['version']])
             self.assertIs(type(row['netlink']), bool)
         for value in ('0.4.21', '00.4.22', 'v0.4.22', '0.4.22-rc1', True):
@@ -262,6 +266,24 @@ class JobTests(unittest.TestCase):
                         core.ReleaseAcceptanceError, f'UPGRADE_{old[-2:]}_EVIDENCE_REQUIRED'):
                     job.validate_test_log(header + bad + SUCCESS + footer, context)
             job.validate_test_log(header + marker + b' exact preservation evidence\n' + SUCCESS + footer, context)
+
+    def test_31_requires_doctor_after_install_and_upgrade(self):
+        identity = {**self.identity, 'version': '0.4.31', 'release_id': '0.4.31-' + SHA[:12]}
+        for role in ('fresh', 'upgrade-0.4.30'):
+            context = job._log_context(identity, role, ACTIONS)
+            header = (job.HEADER + json.dumps(context) + '\n').encode()
+            footer = (job.FOOTER + '0\n').encode()
+            data = '' if role == 'fresh' else 'VUI_30_TO_31_UPGRADE_ACCEPTANCE: preservation verified\n'
+            for fixture in job.DOCTOR_FIXTURES:
+                start, end = fixture + '\n', job.DOCTOR_OK + '\n'
+                job.validate_test_log(header + (data + start + end).encode() + SUCCESS + footer, context)
+                invalid = [data + end, data + start, data + end + start, data + start + end * 2,
+                           data + start * 2 + end]
+                if data:
+                    invalid.extend([start + end, start + end + data])
+                for body in invalid:
+                    with self.subTest(role=role, body=body), self.assertRaises(core.ReleaseAcceptanceError):
+                        job.validate_test_log(header + body.encode() + SUCCESS + footer, context)
 
     def test_30_requires_rollback_before_upgrade_success(self):
         identity = {**self.identity, 'version': '0.4.30', 'release_id': '0.4.30-' + SHA[:12]}

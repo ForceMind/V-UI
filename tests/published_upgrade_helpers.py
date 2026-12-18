@@ -33,10 +33,11 @@ PUBLISHED_BASELINES = {
     '0.4.27': 'bdf5fbac4475424562c4733b1816093857f62f55',
     '0.4.28': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd',
     '0.4.29': 'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e',
+    '0.4.30': 'a1a32d9971f165efdf943459d025395027bd5856',
 }
-DNS_BASELINES = frozenset({'0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29'})
-CORE_AUTHORITY_BASELINES = frozenset({'0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29'})
-YAML_BASELINES = frozenset({'0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29'})
+DNS_BASELINES = frozenset({'0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'})
+CORE_AUTHORITY_BASELINES = frozenset({'0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'})
+YAML_BASELINES = frozenset({'0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'})
 CONTROL = Path('/usr/local/lib/v-ui')
 FIREWALL = str(CONTROL / 'firewall_support.py')
 MAINTENANCE_FILES = frozenset({
@@ -64,8 +65,8 @@ DNS_BINDING_LAYOUTS = (BINDING_COLUMNS + ('server_name',), BINDING_COLUMNS[:4] +
 
 
 def _target_contract(candidate_version, old_version):
-    if candidate_version not in ('0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
-        raise AssertionError('Explicit reviewed 0.4.22 through 0.4.30 upgrade target required')
+    if candidate_version not in ('0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31'):
+        raise AssertionError('Explicit reviewed 0.4.22 through 0.4.31 upgrade target required')
     if old_version in DNS_BASELINES and candidate_version <= old_version:
         raise AssertionError('The published DNS baseline requires a newer candidate')
     return candidate_version
@@ -122,9 +123,9 @@ def assert_receipt_migration(test, before, after, old_version, candidate_version
         raise AssertionError('Explicit P3 development control profile required')
     if type(core_authority) is not bool or core_authority and not core_control:
         raise AssertionError('Explicit private core authority control profile required')
-    if candidate_version in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30') and not (core_control and core_authority):
+    if candidate_version in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31') and not (core_control and core_authority):
         raise AssertionError('Candidate requires the complete core and authority control profile')
-    if candidate_version in ('0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30') and not yaml_control:
+    if candidate_version in ('0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31') and not yaml_control:
         raise AssertionError('Candidate requires the YAML control reader')
     existing_core = old_version in CORE_AUTHORITY_BASELINES
     if existing_core:
@@ -267,7 +268,7 @@ def assert_editor_content_addition(test, before, after):
 
 def assert_node_summary_upgrade(test, before, after, old_version=None):
     """Permit only the declared capability/CAS response additions for 21."""
-    if old_version in ('0.4.21', '0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29'):
+    if old_version in ('0.4.21', '0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
         test.assertEqual(after,before)
         for row in after:
             test.assertIs(type(row.get('content_revision')),str)
@@ -504,11 +505,11 @@ with database.SessionLocal() as db:
 print('{}')
 ''')
         self.managed_xray = None
-        if self.old_version in ('0.4.16', '0.4.17', '0.4.19', '0.4.20', '0.4.21', '0.4.27', '0.4.28', '0.4.29'):
+        if self.old_version in ('0.4.16', '0.4.17', '0.4.19', '0.4.20', '0.4.21', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
             # The stored binding and its local fixture material are observed as
             # data only. No CA, certificate validation or business core is run.
             self.managed_xray = self._service_python(
-                release, managed_xray_fixture_program(dns_schema=self.old_version in ('0.4.27', '0.4.28', '0.4.29')))
+                release, managed_xray_fixture_program(dns_schema=self.old_version in ('0.4.27', '0.4.28', '0.4.29', '0.4.30')))
         status, raw = api('/api/inbounds')
         self.test.assertEqual(status, 200)
         self.nodes = json.loads(raw)
@@ -542,13 +543,13 @@ print('{}')
         self.test.assertEqual(api(self.subscription)[0], 200)
         self.subscription_bytes = api(self.subscription)[1]
         self.grants = json.loads(api('/api/subscriptions')[1])
-        if self.old_version in ('0.4.28', '0.4.29'):
+        if self.old_version in ('0.4.28', '0.4.29', '0.4.30'):
             self._create_maintenance_fixture(api, private_values)
         self.data = self._snapshot(release)
         self.yaml_state = None
         if self.old_version in YAML_BASELINES:
             self.yaml_state = self._service_python(
-                release, yaml_draft_program(create=True, with_upstream=self.old_version in ('0.4.27', '0.4.28', '0.4.29')))
+                release, yaml_draft_program(create=True, with_upstream=self.old_version in ('0.4.27', '0.4.28', '0.4.29', '0.4.30')))
         for table in ('users','inbounds','subscription_grants','managed_certificates'):
             self.test.assertGreater(self.data[table]['count'], 0)
         self.test.assertGreaterEqual(len(self.data['certificate_material']), 2)
@@ -652,7 +653,7 @@ print(json.dumps({'pointer':json.loads((root/'CURRENT.json').read_bytes()),
                                   'The published v0.4.28 link must already be redeemed before upgrading')
 
     def verify_maintenance_fixture(self, api, private_values):
-        if self.old_version not in ('0.4.28', '0.4.29'):
+        if self.old_version not in ('0.4.28', '0.4.29', '0.4.30'):
             return
         self.test.assertGreater(self.maintenance_identity['expires_at'], int(time.time()))
         self.test.assertEqual(api('/api/maintenance/session', use_cookie=False)[0], 401)
@@ -677,6 +678,13 @@ print(json.dumps({'pointer':json.loads((root/'CURRENT.json').read_bytes()),
         self.test.assertEqual(api('/api/maintenance/exchange', payload, use_cookie=False)[0], 401)
         self._maintenance_request(api, self.maintenance_session, expected_status=401)
         self._maintenance_request(api, new_session, expected_status=401)
+        if self.old_version == '0.4.30':
+            print('VUI_30_TO_31_UPGRADE_ACCEPTANCE: account, nodes, live subscription, certificates, DNS, '
+                  'YAML, upstream and both Root origins retained; maintenance reuse and revocation verified')
+            return
+        if self.old_version == '0.4.29' and self.candidate['version'] == '0.4.31':
+            print('VUI_29_TO_31_UPGRADE_ACCEPTANCE: maintenance reuse and revocation verified')
+            return
         if self.old_version == '0.4.29':
             from scripts.system_maintenance_smoke import invoke
             row = invoke({'protocol':1, 'operation':'get', 'task_id':self.failed_task})
@@ -755,7 +763,7 @@ print(json.dumps(row))
                                  core_control=True, core_authority=True, yaml_control=True)
         self.test.assertEqual(self._snapshot(release,after=True), self.data, 'Private DB rows and certificate bytes must survive')
         if self.yaml_state is not None:
-            observed = self._service_python(release, yaml_draft_program(with_upstream=self.old_version in ('0.4.27', '0.4.28', '0.4.29')))
+            observed = self._service_python(release, yaml_draft_program(with_upstream=self.old_version in ('0.4.27', '0.4.28', '0.4.29', '0.4.30')))
             self.test.assertEqual(observed, self.yaml_state,
                                   'Saved YAML plan, private sources and imported upstream must survive')
         if self.old_version in DNS_BASELINES:
@@ -764,7 +772,7 @@ print(json.dumps(row))
         self.test.assertEqual(status, 200)
         after_nodes = json.loads(raw)
         for row in after_nodes:
-            if self.old_version in ('0.4.28', '0.4.29'):
+            if self.old_version in ('0.4.28', '0.4.29', '0.4.30'):
                 transport, formats = row['transport'], row['subscription_formats']
             else:
                 transport, formats = row.pop('transport'), row.pop('subscription_formats')
@@ -795,7 +803,7 @@ print(json.dumps(row))
             print('VUI_26_TO_27_UPGRADE_ACCEPTANCE: account and node data, live subscription, certificate bindings, private DNS material, saved YAML sources and both Root origins verified')
         if self.old_version == '0.4.27' and self.candidate['version'] == '0.4.28':
             print('VUI_27_TO_28_UPGRADE_ACCEPTANCE: account, nodes, live subscription, certificate binding, DNS materials, YAML sources, imported upstream and both Root origins verified')
-        print('Published upgrade: immutable public '+self.old_version+' source/assets -> exact candidate; exact historical root receipt closure; config, users/password hashes, node draft/manual TLS paths, live subscription, provided/managed fixture certificate bytes and managed certificate/binding metadata retained (synthetic un-applied Xray binding on 0.4.16/17/19/20/21/27/28/29; no CA/core qualification); candidate-only bounded downloads OK')
+        print('Published upgrade: immutable public '+self.old_version+' source/assets -> exact candidate; exact historical root receipt closure; config, users/password hashes, node draft/manual TLS paths, live subscription, provided/managed fixture certificate bytes and managed certificate/binding metadata retained (synthetic un-applied Xray binding on 0.4.16/17/19/20/21/27/28/29/30; no CA/core qualification); candidate-only bounded downloads OK')
 
     def clear_yaml_fixture(self, api):
         if self.yaml_state is None:

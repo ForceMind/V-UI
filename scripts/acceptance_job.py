@@ -34,6 +34,11 @@ UPGRADE_26_MARKER = 'VUI_26_TO_27_UPGRADE_ACCEPTANCE:'
 UPGRADE_27_MARKER = 'VUI_27_TO_28_UPGRADE_ACCEPTANCE:'
 UPGRADE_28_MARKER = 'VUI_28_TO_29_UPGRADE_ACCEPTANCE:'
 UPGRADE_29_MARKER = 'VUI_29_TO_30_UPGRADE_ACCEPTANCE:'
+UPGRADE_30_MARKER = 'VUI_30_TO_31_UPGRADE_ACCEPTANCE:'
+DOCTOR_FIXTURES = ('VUI_DOCTOR_FIXTURE: current distro Python, simulated stale receipt',
+                   'VUI_DOCTOR_FIXTURE: distribution updated the actual interpreter')
+DOCTOR_OK = ('VUI_DOCTOR: stale receipt, verified package, lock and drift refusal, live HTTPS, '
+             'both core identities, old and new maintenance sessions OK')
 ROLLBACK_29 = 'VUI_29_TO_30_ROLLBACK: candidate active, SIGKILL, old pointer, backup, HTTPS and stored data verified'
 UPGRADE_MARKERS = {
     ('0.4.24', 'upgrade-0.4.23'): UPGRADE_23_MARKER,
@@ -43,6 +48,7 @@ UPGRADE_MARKERS = {
     ('0.4.28', 'upgrade-0.4.27'): UPGRADE_27_MARKER,
     ('0.4.29', 'upgrade-0.4.28'): UPGRADE_28_MARKER,
     ('0.4.30', 'upgrade-0.4.29'): UPGRADE_29_MARKER,
+    ('0.4.31', 'upgrade-0.4.30'): UPGRADE_30_MARKER,
 }
 
 
@@ -216,6 +222,13 @@ def validate_test_log(raw, expected_context):
         if marker == UPGRADE_29_MARKER:
             core._need(lines.count(ROLLBACK_29) == text.count('VUI_29_TO_30_ROLLBACK:') == 1
                        and lines.index(ROLLBACK_29) < lines.index(matches[0]), 'UPGRADE_29_ROLLBACK_REQUIRED')
+    if context['identity']['version'] == '0.4.31' and context['role'] in ('fresh', 'upgrade-0.4.30'):
+        fixtures = [line for line in lines if line in DOCTOR_FIXTURES]
+        core._need(len(fixtures) == text.count('VUI_DOCTOR_FIXTURE:') == 1
+                   and lines.count(DOCTOR_OK) == text.count('VUI_DOCTOR:') == 1
+                   and lines.index(fixtures[0]) < lines.index(DOCTOR_OK)
+                   and (marker is None or lines.index(matches[0]) < lines.index(fixtures[0])),
+                   'DOCTOR_EVIDENCE_REQUIRED')
 
 
 def validate_core_switch_evidence(raw_log):
