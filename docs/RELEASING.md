@@ -2,6 +2,12 @@
 
 ## 当前稳定版
 
+[v0.4.31](https://github.com/ForceMind/V-UI/releases/tag/v0.4.31) 已公开，正式应用源为 ab484fdf636a03e347a4264be1ae5ff45a9114d9，Release ID 为 488243284。九组主线 Actions、四目标同源制品及首轮安装矩阵 18/18 通过，含隔离新装和 16 个公开旧版保数据升级。已匿名核验标签、latest、19 项附件摘要与 14 项非 ZIP 附件字节。浏览器未验证。工作流生成草稿后，复核提交和附件摘要，再通过 GitHub API 公开该草稿并设为 latest。 [制品校验与草稿上传](https://github.com/ForceMind/V-UI/actions/runs/50349610953) · [主线安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50342326663/attempts/1)
+
+短入口固定校验公开安装器 SHA-256 **27c1cc309ae5a7a1e27836ade909f3d3de7f776c583aa0dc28ac27529a24273b** 与完整 SHA256SUMS 文件 SHA-256 **4c4e86ab613ad1454cae805ef16fbe35f715b5d601d4a14a956101eb1c6a6026**。应用来源与短入口来源分别核对。
+
+## v0.4.30 发行记录（历史）
+
 [v0.4.30](https://github.com/ForceMind/V-UI/releases/tag/v0.4.30) 已公开，正式应用源为 a1a32d9971f165efdf943459d025395027bd5856，Release ID 为 487456200。九组主线 Actions、四目标同源制品及第 2 轮安装矩阵 17/17 通过，含隔离新装和 15 个公开旧版保数据升级。已匿名核验标签、latest、19 项附件摘要与 14 项非 ZIP 附件字节。浏览器未验证。 [发布运行](https://github.com/ForceMind/V-UI/actions/runs/50236265406) · [主线安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50227587221/attempts/2)
 
 短入口固定校验公开安装器 SHA-256 **af4b57d86698db2e7f87839a67a8f5acc87950d861b6cbf666b10de6b20edd20** 与完整 SHA256SUMS 文件 SHA-256 **41292bcde7b257afbf6f62135172bae2548f4ed1cde51dcf257cce0a2cb3bfeb**。应用来源与短入口来源分别核对。
@@ -114,10 +120,10 @@ P1提供一次构建、独立角色消费及attempt绑定，已在main `3606cad`
 
 只有这些检查成功后，才通过独立PR更新`setup.sh`的版本、真实`install.sh`字节SHA-256、完整`SHA256SUMS`字节SHA-256，以及`short-install.yml`的冻结公开产品源和直接合同。清单整文件摘要不等于某个ZIP或清单中一行的摘要。
 
-入口候选/dev/main须独立验收；PR和dev使用准确提交URL，main合并后另验实际可变的`main/setup.sh` URL。应用源与入口源分别记录，不因入口或文档推进而重建已公开套件。以下示例使用短入口锁定的 v0.4.30。摘要占位符使用上方已核验的整份 `SHA256SUMS` 文件摘要。
+入口候选/dev/main须独立验收；PR和dev使用准确提交URL，main合并后另验实际可变的`main/setup.sh` URL。应用源与入口源分别记录，不因入口或文档推进而重建已公开套件。以下示例使用短入口锁定的 v0.4.31。摘要占位符使用上方已核验的整份 `SHA256SUMS` 文件摘要。
 
 ```sh
-bash install.sh --version v0.4.30 --with-global-cli \
+bash install.sh --version v0.4.31 --with-global-cli \
   --kit-sha256 '<独立核验的SHA256SUMS整文件SHA-256>' --interactive
 ```
 

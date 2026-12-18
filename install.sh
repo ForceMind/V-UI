@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trusted local kit: sudo bash install.sh --bundle ... --sha256 ...
-# Published release: sudo bash install.sh --version v0.4.30 [installer arguments]
+# Published release: sudo bash install.sh --version v0.4.31 [installer arguments]
 set -euo pipefail
 umask 077
 
