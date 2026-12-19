@@ -37,6 +37,10 @@ def main(argv=None):
         result = maintenance_auth.revoke_grant(owner_id, args.id)
     else:
         result = maintenance_auth.list_grants(owner_id)
+        labels = {'revoked':'已撤销', 'expired':'已到期', 'credentials_changed':'凭据已变更，授权失效',
+                  'invalid':'授权无效', 'reusable':'可重复打开', 'consumed':'一次性链接已兑换', 'single_use':'可兑换一次'}
+        for row in result:
+            row['status'] = labels[row['link_state']] + (' · 已有有效会话' if row['has_session'] else ' · 无有效会话')
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

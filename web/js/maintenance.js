@@ -118,7 +118,11 @@
             if (!rows.length) text(box, '暂无维护授权。');
             rows.forEach(row => {
                 const entry = record(box);
-                text(entry, '授权 ' + row.id + ' · ' + (row.revoked ? '已撤销' : row.expired ? '已到期' : row.redeemed ? '已使用' : '未使用'));
+                const states = {revoked:'已撤销', expired:'已到期', credentials_changed:'凭据已变更，授权失效',
+                    invalid:'授权无效', reusable:'可重复打开', consumed:'一次性链接已兑换', single_use:'可兑换一次'};
+                const link = Object.hasOwn(states, row.link_state) ? states[row.link_state] : '链接状态未确认';
+                const session = row.has_session === true ? '已有有效会话' : row.has_session === false ? '无有效会话' : '会话未确认';
+                text(entry, '授权 ' + row.id + ' · ' + link + ' · ' + session);
                 text(entry, (row.scopes || []).map(scope => names[scope] || '未知权限').join('、'));
                 text(entry, '截止时间：' + time(row.expires_at));
                 const button = document.createElement('button'); button.type = 'button'; button.textContent = '立即撤销'; button.disabled = row.revoked || row.expired;

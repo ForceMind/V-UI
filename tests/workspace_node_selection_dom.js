@@ -75,7 +75,7 @@ async function fixture({revision = REVISION, nodeValues = [node()], warningValue
         if(url===GRANTS+'/1' && method==='DELETE')return response({});
         assert.fail('Unexpected request: '+method+' '+url);
     };
-    vm.runInNewContext(script,{document,fetch,location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
+    vm.runInNewContext(script,{AbortController,document,fetch,location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
         VUI_NAV:handoff && {route:()=>({id:'subscriptions'}),consumeSubscriptionNode:()=>handoff,subscribe(){},guard(){}},
         addEventListener:(type,fn)=>globalEvents.set(type,fn),confirm:()=>true,setTimeout,clearTimeout},{filename});
     await flush();

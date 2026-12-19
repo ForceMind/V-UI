@@ -4,9 +4,11 @@
 
 ## 当前计划
 
-**v0.4.31 发布候选**。基于已验收的 [2b64467](https://github.com/ForceMind/V-UI/commit/2b6446765b15370a07afc1bc270799b251cfa482)，新增 [v-ui doctor](docs/MANAGED_OPERATIONS.md#开发版维护自检)。基线[主线新装实测](https://github.com/ForceMind/V-UI/actions/runs/50297005340/job/155141494908)已验证真实 Python 更新。
+**v0.4.32 开发阶段**。从 `503f4c0` 在 dev 修复七项审核发现。先校准版本与交接记录，再补维护授权的可见性和可用状态，处理跨页退出、返回节点、换址结果未知与请求超时。以准确 dev 提交的隔离 Actions 和对应回归为准。本阶段不发布、不操作生产，不改变公开入口。D2 #167 继续保留受阻草稿。
 
-候选以 dev 准确提交的九组 Actions、四目标同源和同轮 18 个安装任务为准。新装与公开 v0.4.30 保数据升级后分别检查未知变更拒绝、原记录备份、维护恢复、双核心身份和 HTTPS 实际转发。保留旧版授权复用与撤销验证。公开入口继续使用 v0.4.30，不发布、不操作生产。D2 #167 保持受阻草稿。[候选说明](docs/RELEASE_NOTES.md)
+## 已发布 v0.4.31
+
+产品冻结点 `5802afd`，正式应用源 `ab484fd`，短入口源 `503f4c0`。[发布记录](docs/RELEASING.md#当前稳定版) · [安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50342326663) · [短入口验收](https://github.com/ForceMind/V-UI/actions/runs/50352646282)。新装和公开 v0.4.30 保数据升级均验证系统 Python 真实更新后的维护恢复、未知变化拒绝、双核身份和 HTTPS 转发。浏览器未验证。
 
 ## 已发布 v0.4.30
 

@@ -77,7 +77,10 @@ def _scopes(grant):
 
 
 def _owner(db, grant):
-    user = db.get(database.User, grant.owner_id)
+    return _verified_owner(db.get(database.User, grant.owner_id), grant)
+
+
+def _verified_owner(user, grant):
     if (not user or not user.is_active or type(user.password_hash) is not str
             or not user.password_hash.startswith('$argon2id$')
             or type(grant.credential_stamp) is not str
@@ -122,10 +125,43 @@ def create_grant(owner_id, scopes=None, expires_seconds=DEFAULT_SECONDS):
     return result, token
 
 
+def _reusable(grant, scopes):
+    return (type(grant.created_at) is int and grant.expires_at - grant.created_at == MAX_SECONDS
+            and 'core_read' not in scopes)
+
+
+def _link_state(grant, view, owner):
+    if view['revoked']:
+        return 'revoked'
+    if view['expired']:
+        return 'expired'
+    if not owner:
+        return 'credentials_changed'
+    if not view['scopes']:
+        return 'invalid'
+    if _reusable(grant, view['scopes']):
+        return 'reusable'
+    return 'consumed' if view['redeemed'] else 'single_use'
+
+
 def list_grants(owner_id):
     with database.SessionLocal() as db:
-        return [_view(row) for row in db.query(MaintenanceGrant).filter_by(owner_id=owner_id)
-                .order_by(MaintenanceGrant.id.desc()).limit(200)]
+        now = int(time.time())
+        # All grants counted towards the global limit (100) precede history.
+        current = MaintenanceGrant.revoked.is_(False) & (MaintenanceGrant.expires_at > now)
+        grants = db.query(MaintenanceGrant).filter_by(owner_id=owner_id).order_by(
+            current.desc(), MaintenanceGrant.id.desc()).limit(200).all()
+        sessions = {gid for gid, in db.query(MaintenanceSession.grant_id).filter(
+            MaintenanceSession.grant_id.in_([g.id for g in grants]),
+            MaintenanceSession.expires_at > now).distinct()}
+        user = db.get(database.User, owner_id)
+        rows = []
+        for grant in grants:
+            view = _view(grant)
+            state = _link_state(grant, view, _verified_owner(user, grant))
+            rows.append({**view, 'link_state': state, 'has_session': (
+                state in ('reusable', 'consumed') and type(grant.redeemed_at) is int and grant.id in sessions)})
+        return rows
 
 
 def revoke_grant(owner_id, grant_id):
@@ -187,9 +223,7 @@ def exchange(token, address):
         scopes = _scopes(grant)
         if not scopes:
             raise HTTPException(401, INVALID)
-        reusable = (type(grant.created_at) is int and grant.expires_at - grant.created_at == MAX_SECONDS
-                    and 'core_read' not in scopes)
-        if grant.redeemed_at is not None and not reusable:
+        if grant.redeemed_at is not None and not _reusable(grant, scopes):
             raise HTTPException(401, INVALID)
         session = 'vui_ms_' + secrets.token_urlsafe(32)
         if grant.redeemed_at is None:

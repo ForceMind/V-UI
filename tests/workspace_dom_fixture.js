@@ -76,7 +76,7 @@ async function fixture({routingFetch, bootstrapFailure = false} = {}) {
             className = value; if (value === 'error') ready.resolve();
         }});
     }
-    vm.runInNewContext(script, {document, fetch, location:{origin:'http://example.test'},
+    vm.runInNewContext(script, {AbortController, document, fetch, location:{origin:'http://example.test'},
         addEventListener:(type, fn)=>globalEvents.set(type, [...(globalEvents.get(type) || []), fn]),
         confirm:text=>{confirms.push(text);return confirmed;}, setTimeout, clearTimeout}, {filename});
     let timer;

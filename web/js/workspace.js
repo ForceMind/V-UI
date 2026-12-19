@@ -3,7 +3,8 @@
     const $ = id => document.getElementById(id);
     let savedRevision = '', savedForm = '', editNumber = 0, catalog = null, issued = null, issuedNumber = 0, busy = false;
     let nodeRevision = '', nodeReadNumber = 0;
-    let formatEligibility = new Map(), nodeLabels = new Map(), handoff = null, createUncertain = '';
+    let formatEligibility = new Map(), nodeLabels = new Map(), handoff = null, uncertain = '', rotationId = null;
+    let writing = false, downloading = false;
     const formatLabels = {'mihomo.yaml':'Mihomo YAML', raw:'Base64', 'sing-box.json':'sing-box JSON'};
     let initialized = false, initialAuthExpired = false;
     let workspaceSection = globalThis.VUI_NAV?.route().id === 'subscriptions' ? 'subscriptions' : 'routing';
@@ -24,15 +25,9 @@
     globalThis.VUI_NAV?.subscribe(selectSection);
     selectSection();
     if (workspaceSection === 'subscriptions') handoff = globalThis.VUI_NAV?.consumeSubscriptionNode?.() || null;
-    let returnedFromNode = false;
-    if (handoff && document.referrer) {
-        const previous = new URL(document.referrer);
-        returnedFromNode = previous.origin === location.origin && ['/ui','/ui/','/ui/index.html'].includes(previous.pathname);
-    }
+    if (handoff && globalThis.VUI_NAV?.nodeReturnURL) $('return-nodes').href = VUI_NAV.nodeReturnURL(handoff);
     $('return-nodes').addEventListener('click', event => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        if (busy || returnedFromNode) event.preventDefault();
-        if (!busy && returnedFromNode) history.back();
+        if (writing && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) event.preventDefault();
     });
     const validNodeRevision = value => typeof value === 'string' && value.length === 64 && /^[0-9a-f]{64}$/.test(value);
     const sameSavedRevision = (revision, plan) => typeof revision === 'string' && revision.length === 64 && /^[0-9a-f]{64}$/.test(revision) && plan?.revision === revision;
@@ -48,18 +43,63 @@
         Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
         return node;
     };
-    const request = async (url, options = {}) => {
-        const response = await fetch(url, {credentials:'same-origin', cache:'no-store', ...options,
-            headers:{'X-VUI-Request':'1', ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {})}});
-        if (response.status === 401) { initialAuthExpired = true; handoff = null; $('initial-retry').hidden = true; hideIssued(); invalidateNodes(); globalThis.VUI_NAV ? VUI_NAV.replaceLogin() : location.replace('/login'); throw new Error('登录已过期'); }
-        if (!response.ok) {
-            let text = '请求未完成';
-            try { const value = await response.json(); text = typeof value.detail === 'string' ? value.detail : '输入格式不正确，未保存'; } catch {}
-            const error = new Error(text); error.status = response.status; throw error;
-        }
-        return response;
+    let sessionCheck = 0;
+    const expireSession = () => {
+        if (initialAuthExpired) return;
+        initialAuthExpired = true; handoff = null; $('initial-retry').hidden = true;
+        hideIssued(); invalidateNodes(); $('workspace').hidden = true;
+        globalThis.VUI_NAV ? VUI_NAV.replaceLogin() : location.replace('/login');
     };
-    const json = async (url, options) => (await request(url, options)).json();
+    // One deadline includes headers and body. A tardy response cannot commit UI state.
+    async function request(url, options = {}, consume = response => response.json()) {
+        const controller = new AbortController();
+        if (options.method && options.method !== 'GET' && !url.endsWith('/preview')) writing = true;
+        let timer;
+        const deadline = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                reject(new Error('请求超时，请刷新记录核对结果。'));
+                controller.abort();
+            }, 15000);
+        });
+        const read = async () => {
+            const response = await fetch(url, {credentials:'same-origin', cache:'no-store', ...options,
+                signal:controller.signal, headers:{'X-VUI-Request':'1', ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {})}});
+            if (controller.signal.aborted) throw new Error('请求已过期');
+            if (!response.ok) {
+                let text = response.status === 401 ? '登录已过期' : '请求未完成';
+                if (response.status !== 401) {
+                    try { const value = await response.json(); text = typeof value.detail === 'string' ? value.detail : '输入格式不正确，未保存'; } catch {}
+                }
+                throw Object.assign(new Error(text), {status:response.status});
+            }
+            return {headers:response.headers, value:await consume(response)};
+        };
+        try { return await Promise.race([read(), deadline]); }
+        catch (error) {
+            if (error.status === 401 && url !== '/api/auth/me') expireSession();
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            if (options.method && options.method !== 'GET') writing = false;
+        }
+    }
+    async function json(url, options) { return (await request(url, options)).value; }
+    async function verifySession(clear = false) {
+        if (initialAuthExpired) return;
+        if (clear) hideIssued();
+        const check = ++sessionCheck;
+        try { await json('/api/auth/me'); }
+        catch (error) {
+            if (check !== sessionCheck) return;
+            if (error.status === 401) expireSession();
+            else { hideIssued(); notice('登录状态未确认，已清除地址。请重新核对登录。', true); }
+        }
+    }
+    try {
+        const channel = new BroadcastChannel('vui-admin-session');
+        channel.onmessage = event => { if (event.data === 'session-ended') void verifySession(true); };
+    } catch { /* Focus revalidation also works without BroadcastChannel. */ }
+    addEventListener('focus', () => { if (initialized) void verifySession(); });
     const lines = value => value.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
     function collect() {
         const presets = Object.fromEntries([...document.querySelectorAll('[data-preset]')].map(n => [n.dataset.preset, n.checked]));
@@ -133,7 +173,7 @@
     }
     function showIssued(value) {
         issued = value; $('issued-urls').value = Object.values(value.paths).map(p => location.origin + p).join('\n');
-        $('issued').hidden = false; $('download').disabled = busy || !value.paths['mihomo.yaml'];
+        $('issued').hidden = false; $('download').disabled = downloading || !value.paths['mihomo.yaml'];
     }
     const selectedNodes = () => [...document.querySelectorAll('[data-node]:checked')]
         .filter(node => !node.disabled).map(node => Number(node.dataset.node));
@@ -150,11 +190,21 @@
             return (nodeLabels.get(id) || '节点 #'+id) + '可用格式：' + (available || '无');
         }).join('。') : '';
         $('select-compatible-formats').hidden = !conflicts.length || !compatible.length;
-        $('create-grant').disabled = busy || initialAuthExpired || Boolean(createUncertain) ||
+        $('create-grant').disabled = busy || initialAuthExpired || Boolean(uncertain) ||
             !validNodeRevision(nodeRevision) || conflicts.length > 0;
-        $('grant-uncertain').hidden = !createUncertain;
-        $('retry-after-review').hidden = createUncertain !== 'reviewed';
-        $('grant-uncertain-note').textContent = createUncertain === 'reviewed' ?
+        $('grant-uncertain').hidden = !uncertain;
+        $('retry-after-review').hidden = uncertain !== 'reviewed';
+        const reviewed = uncertain === 'reviewed';
+        $('retry-after-review').textContent = rotationId ? '已核对，允许再次更换' : '已核对，允许重新提交';
+        for (const button of document.querySelectorAll('[data-rotate]')) {
+            button.disabled = busy || Boolean(uncertain) || button.dataset.blocked === 'true';
+        }
+        if (rotationId) {
+            $('grant-uncertain-note').textContent = '订阅 #' + rotationId + ' 更换结果未确认，旧地址可能已失效。' +
+                (reviewed ? '记录无法找回新地址。若需重新签发，请确认后再次更换。' : '请先核对订阅记录。');
+            return;
+        }
+        $('grant-uncertain-note').textContent = uncertain === 'reviewed' ?
             '已读取列表。已有记录可用原地址，遗失时可更换。确认没有新记录后再提交。' :
             '创建结果未确认。请先核对订阅记录。';
     }
@@ -172,7 +222,7 @@
         const [response, warnings] = await Promise.all([request('/api/inbounds'), json('/api/subscription/mihomo-warnings')]);
         const revision = response.headers.get('X-VUI-Node-Revision');
         if (!validNodeRevision(revision)) throw new Error('节点版本读取失败。' + nodeRefreshGuidance);
-        const nodes = await response.json();
+        const nodes = response.value;
         if (!Array.isArray(nodes) || !Array.isArray(warnings)) throw new Error('节点列表读取失败。' + nodeRefreshGuidance);
         if (number !== nodeReadNumber) return false;
         const invalid = new Set(warnings.map(w => w.inbound_id));
@@ -224,17 +274,25 @@
             const status = identityInvalid ? reasons[value.invalidation_reason] : value.revoked ? '已撤销' : value.expired ? '已过期'
                 : value.invalidated ? (Object.hasOwn(reasons, value.invalidation_reason) ? reasons[value.invalidation_reason] : '授权失效，请重新创建订阅') : '有效';
             const actions = element('td', null);
-            const rotate = element('button', '更换地址（旧地址失效）', {type:'button', 'data-rotate':String(value.id)});
+            const rotate = element('button', '更换地址 #' + value.id + '（旧地址失效）', {type:'button', 'data-rotate':String(value.id)});
             rotate.disabled = identityInvalid || value.invalidation_reason === 'nodes_unavailable';
             if (identityInvalid) rotate.title = '轮换不能恢复旧节点授权，请重新选择节点并创建订阅';
+            rotate.dataset.blocked = String(rotate.disabled);
+            rotate.disabled = busy || Boolean(uncertain) || rotate.disabled;
             rotate.addEventListener('click', () => operation(async () => {
+                if (uncertain || initialAuthExpired) return;
                 if (!confirm('轮换后旧地址失效，需更新客户端。继续？')) return;
                 const days = Number($('days').value); if (!Number.isInteger(days) || days < 1 || days > 3650) throw new Error('有效天数须为 1–3650');
                 hideIssued(); const number = issuedNumber;
-                const result = await json(`/api/subscriptions/${value.id}/rotate`, {method:'POST', body:JSON.stringify({expires_days:days})});
-                if (number === issuedNumber) showIssued(result);
-                await refreshGrants();
-                if (number === issuedNumber) notice('已轮换，旧地址失效。新地址仅本次显示。');
+                let result;
+                try {
+                    result = await json(`/api/subscriptions/${value.id}/rotate`, {method:'POST', body:JSON.stringify({expires_days:days})});
+                    if (!validIssued(result)) throw new Error('更换响应未确认');
+                } catch (error) {
+                    if (markUncertain(error, number, value.id)) return;
+                    throw error;
+                }
+                await deliver(result, number, true);
             }));
             const revoke = element('button', '撤销订阅', {type:'button', 'data-revoke':String(value.id)}); revoke.disabled = value.revoked;
             revoke.addEventListener('click', () => operation(async () => {
@@ -249,17 +307,46 @@
         });
         if (!values.length) { const row = element('tr', null); row.append(element('td', '尚未创建订阅', {colspan:'5'})); $('grants').append(row); }
     }
+    function markUncertain(error, number, id = null) {
+        if (initialAuthExpired || number !== issuedNumber ||
+            (error.status && error.status < 500 && error.status !== 408)) return false;
+        rotationId = id;
+        uncertain = 'unconfirmed';
+        notice(id ? '更换结果未确认，请核对订阅记录。' : '创建结果未确认，请核对订阅记录。', true);
+        updateGrantState();
+        $('grant-uncertain-note').focus?.();
+        return true;
+    }
+    async function deliver(result, number, rotated) {
+        if (number === issuedNumber) {
+            showIssued(result);
+            $('issued-title').focus?.();
+        }
+        try { await refreshGrants(); }
+        catch (error) {
+            if (!initialAuthExpired) notice(number === issuedNumber ?
+                (rotated ? '已轮换，旧地址失效，列表读取失败。' : '订阅已创建，列表读取失败。') + '请保存地址后刷新列表。' :
+                '订阅列表读取失败。', true);
+            return;
+        }
+        if (number === issuedNumber) notice(rotated ? '已轮换，旧地址失效。新地址仅本次显示。' : '订阅已创建。导入客户端后刷新。');
+    }
     async function operation(fn) {
         if (busy) return; busy = true;
-        document.querySelectorAll('button').forEach(n => { if (n !== $('forget')) { n.dataset.disabled = String(n.disabled); n.disabled = true; } });
+        const controls = new Map();
+        document.querySelectorAll('button').forEach(button => {
+            if (button.closest?.('.vui-shell') || ['forget','copy','download'].some(id => button === $(id))) return;
+            controls.set(button, button.disabled);
+            button.disabled = true;
+        });
         try { await fn(); }
         catch (error) { notice(error.status === 409 ? '保存版本冲突或配置尚未就绪：' + error.message : error.message, true); }
         finally {
             busy = false;
-            document.querySelectorAll('button').forEach(n => { if (n.dataset.disabled !== undefined) { n.disabled = n.dataset.disabled === 'true'; delete n.dataset.disabled; } });
+            controls.forEach((disabled, button) => { button.disabled = disabled; });
             if (savedRevision) updateState();
             updateGrantState();
-            $('download').disabled = !issued?.paths['mihomo.yaml'];
+            $('download').disabled = downloading || !issued?.paths['mihomo.yaml'];
         }
     }
     $('routing-form').addEventListener('submit', event => event.preventDefault());
@@ -275,7 +362,7 @@
     $('save').addEventListener('click', () => operation(async () => {
         const number = editNumber;
         const response = await request('/api/routing/mihomo', {method:'PUT', headers:{'If-Match':'"' + savedRevision + '"'}, body:JSON.stringify(collect())});
-        const settings = await response.json(); savedRevision = response.headers.get('ETag').replaceAll('"', '');
+        const settings = response.value; savedRevision = response.headers.get('ETag').replaceAll('"', '');
         if (number === editNumber) { fill(settings); savedForm = fingerprint(collect()); }
         else { savedForm = fingerprint(settings); } // Preserve edits made while the save was in flight.
         const plan = await json('/api/routing/mihomo/preview');
@@ -298,18 +385,21 @@
     });
     $('review-uncertain').addEventListener('click', () => operation(async () => {
         await refreshGrants();
-        createUncertain = 'reviewed';
+        uncertain = 'reviewed';
         $('subscription-records').focus?.();
     }));
     $('retry-after-review').addEventListener('click', () => {
-        if (busy || createUncertain !== 'reviewed') return;
-        createUncertain = '';
+        if (busy || uncertain !== 'reviewed') return;
+        const id = rotationId;
+        uncertain = ''; rotationId = null;
         updateGrantState();
-        $('create-grant').focus?.();
+        notice(id ? '如需新地址，请再次点击对应记录的更换按钮。' : '请确认后再创建。');
+        const target = id && [...document.querySelectorAll('[data-rotate]')].find(n => n.dataset.rotate === String(id));
+        (target || $('create-grant')).focus?.();
     });
     $('grant-form').addEventListener('submit', event => {
         event.preventDefault();
-        if (createUncertain || initialAuthExpired) return;
+        if (uncertain || initialAuthExpired) return;
         operation(async () => {
             if (!validNodeRevision(nodeRevision)) throw new Error('节点版本尚未就绪。' + nodeRefreshGuidance);
             const ids = selectedNodes(), formats = selectedFormats();
@@ -329,47 +419,38 @@
                     invalidateNodes();
                     throw new Error('节点列表已变化。' + nodeRefreshGuidance);
                 }
-                if (!initialAuthExpired && number === issuedNumber &&
-                    (!error.status || error.status >= 500 || error.status === 408)) {
-                    createUncertain = 'unconfirmed';
-                    notice('创建结果未确认，请核对订阅记录。', true);
-                    updateGrantState();
-                    $('grant-uncertain-note').focus?.();
-                    return;
-                }
+                if (markUncertain(error, number)) return;
                 throw error;
             }
-            if (number === issuedNumber) {
-                showIssued(result);
-                $('issued-title').focus?.();
-            }
-            try { await refreshGrants(); }
-            catch (error) {
-                if (!initialAuthExpired) notice(number === issuedNumber ? '订阅已创建，列表读取失败。请保存地址后刷新列表。' : '订阅列表读取失败。', true);
-                return;
-            }
-            if (number === issuedNumber) notice('订阅已创建。导入客户端后刷新。');
+            await deliver(result, number, false);
         });
     });
     $('forget').addEventListener('click', () => { hideIssued(); updateGrantState(); $('subscription-records').focus?.(); });
-    $('copy').addEventListener('click', () => operation(async () => {
+    $('copy').addEventListener('click', async () => {
         if (!issued) return;
         const number = issuedNumber;
         try { await navigator.clipboard.writeText($('issued-urls').value); if (number === issuedNumber) notice('地址已复制。'); }
         catch { if (number === issuedNumber) { $('issued-urls').focus(); $('issued-urls').select(); notice('无法自动复制，请复制已选中的地址。'); } }
-    }));
-    $('download').addEventListener('click', () => operation(async () => {
-        if (!issued?.paths['mihomo.yaml']) return;
+    });
+    $('download').addEventListener('click', async () => {
+        if (downloading || !issued?.paths['mihomo.yaml']) return;
         const number = issuedNumber;
-        const response = await request(issued.paths['mihomo.yaml']);
-        if (number !== issuedNumber) return;
-        const blob = await response.blob();
-        if (number !== issuedNumber) return;
-        const objectUrl = URL.createObjectURL(blob);
-        const a = element('a', null, {href:objectUrl, download:'vui-mihomo.yaml'}); document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    }));
-    globalThis.VUI_NAV?.guard(() => !busy);
+        downloading = true; $('download').disabled = true;
+        try {
+            const {value:blob} = await request(issued.paths['mihomo.yaml'], {},
+                response => number === issuedNumber ? response.blob() : null);
+            if (number !== issuedNumber) return;
+            const objectUrl = URL.createObjectURL(blob);
+            const a = element('a', null, {href:objectUrl, download:'vui-mihomo.yaml'}); document.body.append(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        } catch (error) {
+            if (number === issuedNumber) notice(error.message, true);
+        } finally {
+            downloading = false;
+            $('download').disabled = !issued?.paths['mihomo.yaml'];
+        }
+    });
+    globalThis.VUI_NAV?.guard(() => !writing);
     addEventListener('beforeunload', event => { if (!initialAuthExpired && savedRevision && dirty()) { event.preventDefault(); event.returnValue = ''; } });
     addEventListener('pagehide', () => { hideIssued(); invalidateNodes(); });
     addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
@@ -390,6 +471,7 @@
                 initialized = true; $('initial-retry').hidden = true;
                 $('workspace').hidden = false;
             } catch (error) {
+                if (error.status === 401) expireSession();
                 $('initial-retry').hidden = initialAuthExpired;
                 throw error;
             }

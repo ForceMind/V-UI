@@ -92,9 +92,9 @@ async function fixture(initial=[]) {
         if(url===WARNINGS || url===GRANTS && method==='GET')return response([]);
         assert.fail('Unexpected request: '+method+' '+url);
     };
-    vm.runInNewContext(script,{document,fetch,location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
+    vm.runInNewContext(script,{AbortController,document,fetch,location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
         addEventListener:(name,fn)=>globals.set(name,[...(globals.get(name)||[]),fn]),confirm:text=>{confirms.push(text);return confirmValue;},
-        setTimeout:()=>assert.fail('No automatic retry timer'),clearTimeout(){},
+        setTimeout:(_,ms)=>assert.equal(ms,15000,'Only request deadlines'),clearTimeout(){},
         localStorage:new Proxy({}, {get:()=>assert.fail('No persistent state')}),sessionStorage:new Proxy({}, {get:()=>assert.fail('No persistent state')})},{filename});
     await flush();
     const queue=(url,reply,method='GET')=>queued.push({url,reply,method});

@@ -100,9 +100,9 @@ async function fixture(initialGrants) {
         if (method === 'POST' && rotate) return response({id:Number(rotate[1]), paths:{'mihomo.yaml':'/sub/synthetic-token/mihomo.yaml'}});
         assert.fail('Unexpected request: ' + method + ' ' + url);
     };
-    vm.runInNewContext(script, {document, fetch, location:{origin:'http://example.test'},
+    vm.runInNewContext(script, {AbortController,document, fetch, location:{origin:'http://example.test'},
         addEventListener(){}, confirm:text=>{confirms.push(text);return true;},
-        setTimeout:()=>assert.fail('Unexpected timer'), clearTimeout(){}}, {filename});
+        setTimeout:(_,ms)=>assert.equal(ms,15000,'Only request deadlines'), clearTimeout(){}}, {filename});
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(get('workspace').hidden, false, 'controller bootstrap completes');
     assert.equal(get('notice').className, '', 'bootstrap has no hidden controller error');

@@ -61,10 +61,10 @@ function matches(node, selector) {
     return Boolean(attribute && Object.hasOwn(node.dataset, attribute[1]) &&
         (attribute[2] === undefined || node.dataset[attribute[1]] === attribute[2]));
 }
-async function fixture(initialGrants = [grant()], clipboard = async()=>{}) {
+async function fixture(initialGrants = [grant()], clipboard = async()=>{}, channels = true) {
     const nodes = new Map(), requests = [], confirms = [], queued = [], globalEvents = new Map(), redirects = [], downloads = [], blobs = [], focuses = [], clipboardWrites = [], revokedUrls = [];
     let confirmation = true;
-    const buttons = ['reload','preview','save','add-zone','refresh-grants','create-grant','forget','copy','download'];
+    const buttons = ['menu','reload','preview','save','add-zone','refresh-grants','create-grant','forget','copy','download'];
     const get = id => {
         if (!nodes.has(id)) nodes.set(id, new Element(buttons.includes(id) ? 'button' : 'div'));
         return nodes.get(id);
@@ -94,13 +94,17 @@ async function fixture(initialGrants = [grant()], clipboard = async()=>{}) {
         if (method === 'POST' && rotate) return response({id:Number(rotate[1]), paths:{'mihomo.yaml':'/sub/synthetic-token/mihomo.yaml'}});
         assert.fail('Unexpected request: ' + method + ' ' + url);
     };
-    vm.runInNewContext(script, {document, fetch, location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
+    get('menu').closest = selector => selector === '.vui-shell';
+    const timers = new Set();
+    let channel;
+    class BroadcastChannel { constructor(name) { assert.equal(name,'vui-admin-session'); channel=this; } }
+    vm.runInNewContext(script, {document, fetch, AbortController, BroadcastChannel:channels ? BroadcastChannel : undefined, location:{origin:'http://example.test',replace:url=>redirects.push(url),reload(){}},
         navigator:{clipboard:{writeText:async text=>{clipboardWrites.push(text);return clipboard(text);}}},
         URL:{createObjectURL:blob=>{blobs.push(blob);return 'blob:synthetic';},revokeObjectURL:url=>revokedUrls.push(url)},
         localStorage:new Proxy({}, {get:()=>assert.fail('No Web Storage access')}),
         sessionStorage:new Proxy({}, {get:()=>assert.fail('No Web Storage access')}),
         addEventListener:(type,fn)=>globalEvents.set(type,fn), confirm:text=>{confirms.push(text);return confirmation;},
-        setTimeout:fn=>{fn();return 1;}, clearTimeout(){}}, {filename});
+        setTimeout:(fn,ms)=>{if(ms===1000)fn();else timers.add(fn);return fn;}, clearTimeout:fn=>timers.delete(fn)}, {filename});
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(get('workspace').hidden, false, 'controller bootstrap completes');
     assert.equal(get('notice').className, '', 'bootstrap has no hidden controller error');
@@ -119,6 +123,9 @@ async function fixture(initialGrants = [grant()], clipboard = async()=>{}) {
         return {...gate, started:started.promise};
     };
     return {get, document, requests, confirms, row, rotate, revoke, status, queue, hold, redirects, downloads, blobs, focuses, clipboardWrites, revokedUrls,
+        logout:()=>channel?.onmessage({data:'session-ended'}),
+        focus:()=>globalEvents.get('focus')?.(),
+        timeout:()=>{for(const fn of [...timers])fn();},
         confirm:value=>{confirmation=value;},
         // This calls a controller listener only; it is not real navigation/bfcache.
         pagehide:()=>globalEvents.get('pagehide')({persisted:true}),
@@ -224,7 +231,8 @@ for (const kind of ['create', 'rotate']) {
             const f = await fixture(), gate = f.hold(GRANTS);
             const pending = beginIssue(f, kind); await gate.started;
             assert.equal(f.get('forget').disabled, false, 'local Hide remains enabled while busy');
-            for (const id of ['copy', 'download', 'create-grant', 'refresh-grants']) assert.equal(f.get(id).disabled, true, id);
+            assert.equal(f.get('copy').disabled,false);
+            for (const id of ['create-grant', 'refresh-grants']) assert.equal(f.get(id).disabled, true, id);
             const oldNotice = f.get('notice').textContent;
             if (invalidator === 'Hide') await f.click('forget'); else f.pagehide();
             assert.equal(f.get('issued').hidden, true); assert.equal(f.get('issued-urls').value, '');
@@ -261,7 +269,7 @@ for (const kind of ['create', 'rotate']) {
         f.queue(url, async()=>({...response({}), json:async()=>{throw new Error('Synthetic JSON failure');}}), 'POST');
         await beginIssue(f, kind); await flush(); assertHidden(f);
         assert.equal(f.get('notice').className, 'error');
-        assert.equal(f.get('create-grant').disabled, kind==='create');
+        assert.equal(f.get('create-grant').disabled, true);
     });
 }
 for (const invalidator of ['Hide', 'pagehide']) {
@@ -356,4 +364,58 @@ test('created address remains available when the following list read fails', asy
     assert.match(f.get('notice').textContent,/订阅已创建，列表读取失败/);
     assert.equal(f.get('grant-uncertain').hidden,true);
     assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+});
+
+test('workspace clears issued credential immediately on logout and checks current cookie', async()=>{
+    const f=await fixture(); await f.rotate(1).click();
+    const check=f.hold('/api/auth/me');
+    f.logout(); assertHidden(f); await f.click('copy'); assert.equal(f.clipboardWrites.length,0);
+    check.resolve(response({username:'current'})); await flush();
+    assert.deepEqual(f.redirects,[]);
+    f.queue('/api/auth/me',async()=>response({},401)); f.logout(); await flush();
+    assert.deepEqual(f.redirects,['/login']);
+});
+test('focus without broadcast clears credential on expiry',async()=>{
+    const f=await fixture([grant()],undefined,false);await f.rotate(1).click();
+    f.queue('/api/auth/me',async()=>response({},401)); f.focus(); await flush();
+    assertHidden(f); assert.deepEqual(f.redirects,['/login']);
+});
+for (const kind of ['create','rotate']) test(kind+' response cannot restore credential after logout',async()=>{
+    const f=await fixture(), gate=f.hold(kind==='create'?GRANTS:GRANTS+'/1/rotate','POST');
+    const pending=beginIssue(f,kind);await gate.started;f.logout();
+    gate.resolve(response(tokenReply()));await pending;await flush();assertHidden(f);
+});
+test('lost rotate response needs readback and explicit acknowledgement',async()=>{
+    const f=await fixture();
+    f.queue(GRANTS+'/1/rotate',async()=>{throw new TypeError('lost');},'POST');
+    await f.rotate(1).click(); assertHidden(f);
+    assert.match(f.get('grant-uncertain-note').textContent,/旧地址可能已失效/);
+    await f.rotate(1).click();await f.click('review-uncertain');
+    assert.equal(f.rotate(1).disabled,true);
+    assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+    await f.click('retry-after-review');await f.rotate(1).click();
+    assert.equal(f.requests.filter(r=>r.method==='POST').length,2);
+});
+test('confirmed rotation survives stalled list body and permits copying while pending',async()=>{
+    const f=await fixture(), gate=deferred();
+    f.queue(GRANTS,async()=>({...response([]),json:()=>gate.promise}));
+    const pending=f.rotate(1).click();await flush();
+    assert.equal(f.get('menu').disabled,false);await f.click('copy');
+    assert.equal(f.clipboardWrites.length,1);
+    f.timeout();await pending;
+    assert.match(f.get('notice').textContent,/已轮换.*列表读取失败/);
+    assert.equal(f.get('issued').hidden,false);assert.equal(f.get('refresh-grants').disabled,false);
+    gate.resolve([]);await flush();assert.ok(f.row(1));
+});
+test('timed out rotate ignores a late 401 and never auto retries',async()=>{
+    const f=await fixture(),gate=f.hold(GRANTS+'/1/rotate','POST');
+    const pending=f.rotate(1).click();await gate.started;f.timeout();await pending;
+    gate.resolve(response({},401));await flush();
+    assert.deepEqual(f.redirects,[]);assert.equal(f.rotate(1).disabled,true);
+    assert.equal(f.requests.filter(r=>r.method==='POST').length,1);
+});
+test('explicit rotation refusal allows retry without uncertain state',async()=>{
+    const f=await fixture();f.queue(GRANTS+'/1/rotate',async()=>response({detail:'denied'},403),'POST');
+    await f.rotate(1).click();assert.equal(f.rotate(1).disabled,false);
+    assert.equal(f.get('grant-uncertain').hidden,true);
 });

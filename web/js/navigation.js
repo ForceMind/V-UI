@@ -12,7 +12,7 @@
         const value = String(hash || '').replace(/^#/, '');
         return views.includes(value) ? value : value === 'site' ? 'legacy' : 'dashboard';
     };
-    const subscriptionSelectionHash = /^#subscriptions\?node=([1-9][0-9]{0,15})&revision=([a-f0-9]{64})$/;
+    const subscriptionSelectionHash = /^#subscriptions\?node=([1-9][0-9]{0,15})&revision=([a-f0-9]{64})(?:&return=(\d)\.(\d)\.(\d))?$/;
     const route = (pathname = location.pathname, hash = location.hash) => {
         let id = 'dashboard';
         if (pathname === '/ui' || pathname === '/ui/' || pathname === '/ui/index.html') {
@@ -36,11 +36,30 @@
     const listeners = new Set(), guards = new Set();
     const positionOf = state => state?.vuiNavigation === 1 && Number.isSafeInteger(state.position) && state.position >= 0 ? state.position : null;
     const marker = () => ({ vuiNavigation: 1, position: sequence });
+    // Fragments carry only the existing node selector and bounded enum indexes.
+    // Never rely on referrer or traverse an untrusted previous history entry.
+    const filters = ['all','enabled','limited'];
+    const transports = ['','TCP','WebSocket','gRPC','XHTTP','HTTPUpgrade','QUIC','其他','未知'];
+    const actions = ['share','subscribe'];
     const validateInboundReturn = value => Number.isSafeInteger(value?.id) && value.id > 0 &&
         typeof value.revision === 'string' && /^[a-f0-9]{64}$/.test(value.revision) &&
-        ['all','enabled','limited'].includes(value.filter) &&
-        ['','TCP','WebSocket','gRPC','XHTTP','HTTPUpgrade','QUIC','其他','未知'].includes(value.transport) &&
-        ['share','subscribe'].includes(value.action);
+        filters.includes(value.filter) && transports.includes(value.transport) && actions.includes(value.action);
+    const selector = node => '?node=' + node.id + '&revision=' + node.revision;
+    const returnParams = node => '&return=' + [filters.indexOf(node.filter),
+        transports.indexOf(node.transport), actions.indexOf(node.action)].join('.');
+    const nodeReturnURL = node => targets.inbounds + (validateInboundReturn(node) ? selector(node) + returnParams(node) : '');
+    function parseSelection(hash) {
+        const match = subscriptionSelectionHash.exec(hash);
+        if (!match || !Number.isSafeInteger(Number(match[1]))) return null;
+        const node = {id:Number(match[1]),revision:match[2]};
+        if (!match[3]) return node;
+        const value = {...node, filter:filters[match[3]], transport:transports[match[4]], action:actions[match[5]]};
+        return validateInboundReturn(value) ? value : null;
+    }
+    if (location.pathname === '/ui/' && location.hash.startsWith('#inbounds?')) {
+        const inboundReturn = parseSelection(location.hash.replace('#inbounds?', '#subscriptions?'));
+        history.replaceState(validateInboundReturn(inboundReturn) ? {inboundReturn} : null, '', targets.inbounds);
+    }
     let activeRouteID = route().id;
     const notify = reason => { const target = route(); activeRouteID = target.id; listeners.forEach(listener => listener(target, reason)); };
     const pageAllowed = () => [...guards].every(guard => guard() !== false);
@@ -83,7 +102,8 @@
         let url = targets[id];
         if (id === 'subscriptions' && node && Number.isSafeInteger(node.id) && node.id > 0 &&
             typeof node.revision === 'string' && /^[a-f0-9]{64}$/.test(node.revision)) {
-            url += '?node=' + node.id + '&revision=' + node.revision;
+            url += selector(node);
+            if (activeRouteID === 'inbounds' && validateInboundReturn(node)) url += returnParams(node);
         }
         if (currentURL() === url) return true;
         if (!allowed()) return false;
@@ -152,11 +172,10 @@
         event.preventDefault(); navigate(destination.id);
     }, true);
     const consumeSubscriptionNode = () => {
-        const selection = location.pathname === '/workspace' && subscriptionSelectionHash.exec(location.hash);
+        const selection = location.pathname === '/workspace' && parseSelection(location.hash);
         if (!selection) return null;
         history.replaceState(history.state, '', targets.subscriptions);
-        const id = Number(selection[1]);
-        return Number.isSafeInteger(id) ? {id, revision:selection[2]} : null;
+        return selection;
     };
     const consumeInboundReturn = () => {
         const value = history.state?.inboundReturn;
@@ -164,7 +183,7 @@
         history.replaceState(marker(), '', currentURL());
         return value;
     };
-    globalThis.VUI_NAV = Object.freeze({ targets, route, appView, loginURL, resumeTarget, navigate, consumeSubscriptionNode, consumeInboundReturn,
+    globalThis.VUI_NAV = Object.freeze({ targets, route, appView, loginURL, resumeTarget, navigate, nodeReturnURL, consumeSubscriptionNode, consumeInboundReturn,
         replaceLogin(pathname, hash) { forcedExit = true; pageLeaving = true; closeRequest++; modal = null; location.replace(loginURL(pathname, hash)); },
         resume() { forcedExit = true; pageLeaving = true; closeRequest++; modal = null; location.replace(resumeTarget()); },
         subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },

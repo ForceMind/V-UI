@@ -76,6 +76,41 @@ class MaintenanceAuthorizationTests(unittest.TestCase):
             self.assertEqual(remote.get('/api/maintenance/core-selection', headers=headers).status_code, 403)
             self.assertEqual(remote.get('/api/proxy/capabilities').status_code, 401)
 
+    def test_active_long_grant_survives_history_and_remains_revocable(self):
+        record, bearer = self.bearer(seconds=maintenance.MAX_SECONDS)
+        with database.SessionLocal() as db:
+            now = int(time.time())
+            for n in range(200):
+                db.add(maintenance.MaintenanceGrant(owner_id=self.owner,
+                    token_hash=maintenance.digest(str(n)), credential_stamp=maintenance.digest(auth_service.DUMMY_HASH),
+                    scopes_json='["diagnose"]', created_at=now-600,
+                    expires_at=now+3600 if n % 2 else now-1, revoked=bool(n % 2)))
+            db.commit()
+        rows = self.client.get('/api/maintenance/grants').json()
+        self.assertEqual(len(rows), 200)
+        self.assertEqual(rows[0]['id'], record['id'])
+        self.assertEqual(rows[0]['link_state'], 'reusable')
+        self.assertTrue(rows[0]['has_session'])
+        self.assertEqual({r['link_state'] for r in rows[1:]}, {'revoked', 'expired'})
+        self.assertEqual(self.client.delete('/api/maintenance/grants/'+str(record['id']), headers=BROWSER).status_code, 200)
+        self.assertIsNone(maintenance.authenticate(bearer['Authorization'].split()[1]))
+
+    def test_listing_distinguishes_link_from_session_after_password_change(self):
+        once, _ = self.bearer()
+        core, _ = self.issue(['diagnose', 'core_read'], maintenance.MAX_SECONDS)
+        rows = {r['id']:r for r in maintenance.list_grants(self.owner)}
+        self.assertEqual(rows[once['id']]['link_state'], 'consumed')
+        self.assertTrue(rows[once['id']]['has_session'])
+        self.assertEqual(rows[core['id']]['link_state'], 'single_use')
+        self.assertFalse(rows[core['id']]['has_session'])
+        with database.SessionLocal() as db:
+            db.get(database.User, self.owner).password_hash = auth_service.DUMMY_HASH + 'changed'
+            db.commit()
+        for row in maintenance.list_grants(self.owner):
+            self.assertEqual(row['link_state'], 'credentials_changed')
+            self.assertFalse(row['has_session'])
+            self.assertNotIn('token_hash', row)
+
     def test_admin_creation_one_time_link_and_hash_only_storage(self):
         response = self.client.post('/api/maintenance/grants', json={}, headers=BROWSER)
         self.assertEqual(response.status_code, 201, response.text)

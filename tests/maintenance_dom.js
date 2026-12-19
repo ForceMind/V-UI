@@ -159,6 +159,13 @@ async function admin() {
     }
     {
         const h=await admin();h.el('maintenance-refresh-grants').fire();await flush();
+        await h.reply([{id:4,scopes:['diagnose'],link_state:'reusable',has_session:true},
+            {id:5,scopes:['diagnose'],revoked:false,expired:false,link_state:'credentials_changed',has_session:false}]);
+        const rows=h.el('maintenance-grants').children;
+        assert.match(rows[0].children[0].textContent,/可重复打开.*已有有效会话/);
+        assert.match(rows[1].children[0].textContent,/凭据已变更.*无有效会话/);
+        assert.equal(rows[1].children.at(-1).disabled,false);
+        h.el('maintenance-refresh-grants').fire();await flush();
         await h.reply({detail:'private-server-message-'+secret},503);
         assert(!h.el('maintenance-notice').textContent.includes(secret));
         assert(h.el('maintenance-notice').textContent.includes('系统维护组件'));
