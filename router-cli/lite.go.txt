@@ -1,0 +1,138 @@
+package main
+
+import (
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"github.com/xtls/xray-core/app/dispatcher"
+	"github.com/xtls/xray-core/app/proxyman"
+	_ "github.com/xtls/xray-core/app/proxyman/inbound"
+	_ "github.com/xtls/xray-core/app/proxyman/outbound"
+	"github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/common/uuid"
+	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/proxy/freedom"
+	"github.com/xtls/xray-core/proxy/vless"
+	"github.com/xtls/xray-core/proxy/vless/inbound"
+	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/transport/internet/reality"
+	"github.com/xtls/xray-core/transport/internet/splithttp"
+	_ "github.com/xtls/xray-core/transport/internet/tcp"
+	_ "github.com/xtls/xray-core/transport/internet/udp"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+)
+
+func check(e error) {
+	if e != nil {
+		fmt.Fprintln(os.Stderr, e)
+		os.Exit(1)
+	}
+}
+func must(ok bool) {
+	if !ok {
+		check(fmt.Errorf("unsupported router configuration"))
+	}
+}
+func main() {
+	a := os.Args[1:]
+	must(len(a) > 0)
+	b64 := base64.RawURLEncoding
+	switch a[0] {
+	case "uuid":
+		u := uuid.New()
+		fmt.Println(u.String())
+		return
+	case "x25519":
+		k, e := ecdh.X25519().GenerateKey(rand.Reader)
+		check(e)
+		fmt.Println("PrivateKey:", b64.EncodeToString(k.Bytes()))
+		fmt.Println("Password:", b64.EncodeToString(k.PublicKey().Bytes()))
+		return
+	case "version":
+		fmt.Println(core.Version(), "router trial")
+		return
+	case "run":
+	default:
+		must(false)
+	}
+	test := len(a) == 4 && a[1] == "-test"
+	must((test || len(a) == 3) && a[len(a)-2] == "-c")
+	f, e := os.Open(a[len(a)-1])
+	check(e)
+	var c struct {
+		Inbounds []struct {
+			Listen, Protocol string
+			Port             uint32
+			Settings         struct {
+				Clients    []struct{ Id, Flow string }
+				Decryption string
+			}
+			StreamSettings struct {
+				Network, Security string
+				RealitySettings   struct {
+					Target, PrivateKey    string
+					ServerNames, ShortIds []string
+				}
+				XhttpSettings struct{ Path, Mode string }
+			}
+		}
+		Outbounds []struct{ Protocol string }
+	}
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	check(d.Decode(&c))
+	must(d.Decode(new(any)) == io.EOF)
+	f.Close()
+	must(len(c.Inbounds) == 1 && len(c.Outbounds) == 1 && c.Outbounds[0].Protocol == "freedom")
+	i := c.Inbounds[0]
+	s := i.StreamSettings
+	r := s.RealitySettings
+	must(i.Protocol == "vless" && i.Settings.Decryption == "none" && len(i.Settings.Clients) == 1 && i.Port > 0 && i.Port <= 65535 && s.Security == "reality" && len(r.ServerNames) == 1 && len(r.ShortIds) == 1 && r.ServerNames[0] != "" && r.Target == r.ServerNames[0]+":443")
+	u := i.Settings.Clients[0]
+	id, e := uuid.ParseString(u.Id)
+	check(e)
+	must(id.String() == u.Id)
+	pk, e := b64.DecodeString(r.PrivateKey)
+	check(e)
+	sid, e := hex.DecodeString(r.ShortIds[0])
+	check(e)
+	must(len(pk) == 32 && len(sid) == 8)
+	tm := serial.ToTypedMessage
+	sec := tm(&reality.Config{Type: "tcp", Dest: r.Target, PrivateKey: pk, ServerNames: r.ServerNames, ShortIds: [][]byte{sid}})
+	st := &internet.StreamConfig{ProtocolName: "tcp", SecurityType: sec.Type, SecuritySettings: []*serial.TypedMessage{sec}}
+	x := s.XhttpSettings
+	if s.Network == "xhttp" {
+		must(u.Flow == "" && x.Mode == "auto" && strings.HasPrefix(x.Path, "/"))
+		st.ProtocolName = "splithttp"
+		st.TransportSettings = []*internet.TransportConfig{{ProtocolName: "splithttp", Settings: tm(&splithttp.Config{Path: x.Path, Mode: x.Mode})}}
+	} else {
+		must(s.Network == "raw" && u.Flow == "xtls-rprx-vision" && x.Path == "" && x.Mode == "")
+	}
+	out := &freedom.Config{}
+	if runtime.GOOS == "windows" && i.Listen == "127.0.0.1" && r.Target == "localhost:443" {
+		out.FinalRules = []*freedom.FinalRuleConfig{{Action: freedom.RuleAction_Allow, PortList: &net.PortList{Range: []*net.PortRange{{From: 18190, To: 18190}}}}}
+	} else {
+		must(i.Listen == "0.0.0.0")
+	}
+	recv := &proxyman.ReceiverConfig{Listen: net.NewIPOrDomain(net.ParseAddress(i.Listen)), PortList: &net.PortList{Range: []*net.PortRange{{From: i.Port, To: i.Port}}}, StreamSettings: st}
+	v := &inbound.Config{Decryption: "none", Users: []*protocol.User{{Account: tm(&vless.Account{Id: u.Id, Flow: u.Flow})}}}
+	srv, e := core.New(&core.Config{
+		App:      []*serial.TypedMessage{tm(&dispatcher.Config{}), tm(&proxyman.InboundConfig{}), tm(&proxyman.OutboundConfig{})},
+		Inbound:  []*core.InboundHandlerConfig{{ReceiverSettings: tm(recv), ProxySettings: tm(v)}},
+		Outbound: []*core.OutboundHandlerConfig{{SenderSettings: tm(&proxyman.SenderConfig{}), ProxySettings: tm(out)}},
+	})
+	check(e)
+	if test {
+		return
+	}
+	check(srv.Start())
+	select {}
+}

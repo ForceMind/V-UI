@@ -1,5 +1,23 @@
 # OpenWrt 单入站
 
+## ARM64 在线试用
+
+在 OpenWrt 的 root 终端执行，需能访问 GitHub Raw。首次安装会校验下载包，在 /root/v-in 创建配置并前台运行。再次执行复用已有安装。终端未提供 SSH 连接信息时，手动填写路由器局域网 IPv4。脚本不修改防火墙或自启设置。
+
+```sh
+( f=$(mktemp) && trap 'rm -f "$f"' EXIT && wget -O "$f" https://raw.githubusercontent.com/ForceMind/V-UI/router-cli-lite/router-cli/install.sh && sh "$f" )
+```
+
+离线重启用 `sh /root/v-in/start.sh`。压缩核心 4,185,364 字节，未在 ARM64 路由器上运行验证。仅支持本目录脚本生成的配置。
+
+核心源自 [Xray-core v26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9)，按 [MPL-2.0](https://github.com/XTLS/Xray-core/blob/v26.11.9/LICENSE) 提供。将同目录 lite.go.txt 作为 lite.go 放到该版本源码根目录，使用 Go 1.27.5 和 UPX 5.3.1 构建。仅 Windows 回环测试有专用测试端口规则。
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w -buildid=' -o lite-arm64 lite.go
+upx --best --lzma -o xray lite-arm64
+```
+
+## 官方未裁剪核心手动安装
 仅传 xray 和 inbound.sh。仓库其他文件、面板、数据库、geo 数据和 ZIP 都不用传。每个目录保存一个配置，启动时只运行一个 Xray 前台进程。
 
 ## 离线准备
