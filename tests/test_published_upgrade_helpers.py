@@ -22,7 +22,7 @@ from published_upgrade_helpers import (DNS_FILES, CORE_FILES, AUTHORITY_FILES, Y
     DNS_CERTIFICATE_COLUMNS, DNS_BINDING_LAYOUTS, snapshot_program, yaml_draft_program)
 
 
-PRE_DNS_BASELINES = tuple(version for version in PUBLISHED_BASELINES if version not in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'))
+PRE_DNS_BASELINES = tuple(version for version in PUBLISHED_BASELINES if version not in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31'))
 
 class PublishedUpgradeBoundaryTests(unittest.TestCase):
     def test_summary_additions_are_only_strict_booleans_without_old_field_drift(self):
@@ -285,11 +285,12 @@ class PublishedUpgradeBoundaryTests(unittest.TestCase):
                   '0.4.27':'bdf5fbac4475424562c4733b1816093857f62f55',
                   '0.4.28':'225388eb6a1279abdb59ea5eaae4b5a162d0e6dd',
                   '0.4.29':'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e',
-                  '0.4.30':'a1a32d9971f165efdf943459d025395027bd5856'}
+                  '0.4.30':'a1a32d9971f165efdf943459d025395027bd5856',
+                  '0.4.31':'ab484fdf636a03e347a4264be1ae5ff45a9114d9'}
         self.assertEqual(PUBLISHED_BASELINES,expected)
         for version,commit in expected.items():
             self.assertEqual(fixed_public_baseline(version,commit),(version,commit))
-        for version,commit in [('0.4.30',expected['0.4.29']),('0.4.29',expected['0.4.28']),('0.4.28',expected['0.4.27']),('0.4.27',expected['0.4.26']),('0.4.26',expected['0.4.25']),('0.4.23',expected['0.4.22']),('0.4.24',expected['0.4.23']),('0.4.25',expected['0.4.24']),('0.4.21','f'*40),('0.4.20','f'*40),('0.4.13','a'*40),('0.4.18',expected['0.4.19']),('0.4.19','f'*40),('0.4.17',expected['0.4.16']),
+        for version,commit in [('0.4.31',expected['0.4.30']),('0.4.30',expected['0.4.29']),('0.4.29',expected['0.4.28']),('0.4.28',expected['0.4.27']),('0.4.27',expected['0.4.26']),('0.4.26',expected['0.4.25']),('0.4.23',expected['0.4.22']),('0.4.24',expected['0.4.23']),('0.4.25',expected['0.4.24']),('0.4.21','f'*40),('0.4.20','f'*40),('0.4.13','a'*40),('0.4.18',expected['0.4.19']),('0.4.19','f'*40),('0.4.17',expected['0.4.16']),
                                ('0.4.16',expected['0.4.15']),('0.4.16','a'*40),
                                ('0.4.14',expected['0.4.15']),('0.4.15',expected['0.4.14']),
                                ('0.4.15','a'*40),(None,None)]:
@@ -410,13 +411,13 @@ class PublishedDNSMigrationTests(unittest.TestCase):
                 'interpreter_resolved':'/usr/bin/python3.12','interpreter_sha256':'1'*64,
                 'files':{'/usr/local/lib/v-ui/system_ops.py':'2'*64}}
         if old_version!='0.4.14': before['files'][FIREWALL]='3'*64
-        if old_version in ('0.4.17','0.4.19','0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30'):
+        if old_version in ('0.4.17','0.4.19','0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31'):
             before['files'].update({name:'4'*64 for name in MAINTENANCE_FILES})
-        if old_version in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
+        if old_version in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31'):
             before['files'].update({name:'5'*64 for name in DNS_FILES})
-        if old_version in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
+        if old_version in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31'):
             before['files'].update({name:'6'*64 for name in CORE_FILES | AUTHORITY_FILES})
-        if old_version in ('0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30'):
+        if old_version in ('0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31'):
             before['files'].update({name:'7'*64 for name in YAML_FILES})
         after=deepcopy(before)
         after['files'].update({name:'5'*64 for name in MAINTENANCE_FILES|DNS_FILES|{FIREWALL}})
@@ -451,7 +452,7 @@ class PublishedDNSMigrationTests(unittest.TestCase):
                 assert_receipt_migration(self,before,after,'0.4.22',version)
 
     def test_24_requires_complete_core_authority_and_preserves_every_historical_dns_profile(self):
-        for version in (old for old in PUBLISHED_BASELINES if old not in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30')):
+        for version in (old for old in PUBLISHED_BASELINES if old not in ('0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31')):
             with self.subTest(version=version):
                 before, after = self.receipt(version)
                 after['files'].update({path:'6'*64 for path in CORE_FILES | AUTHORITY_FILES})
@@ -493,7 +494,7 @@ class PublishedDNSMigrationTests(unittest.TestCase):
 
     def test_26_requires_the_complete_existing_25_yaml_control_closure(self):
         profile = dict(core_control=True, core_authority=True, yaml_control=True)
-        for old in (version for version in PUBLISHED_BASELINES if version not in ('0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30')):
+        for old in (version for version in PUBLISHED_BASELINES if version not in ('0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31')):
             with self.subTest(old=old):
                 before, after = self.receipt(old)
                 after['files'].update({path:'7'*64 for path in CORE_FILES | AUTHORITY_FILES | YAML_FILES})
@@ -510,7 +511,7 @@ class PublishedDNSMigrationTests(unittest.TestCase):
 
     def test_current_candidates_require_complete_old_and_new_receipt_closure(self):
         profile = dict(core_control=True, core_authority=True, yaml_control=True)
-        for old, candidate in (('0.4.26', '0.4.27'), ('0.4.27', '0.4.28'), ('0.4.28', '0.4.29'), ('0.4.29', '0.4.30'), ('0.4.30', '0.4.31')):
+        for old, candidate in (('0.4.26', '0.4.27'), ('0.4.27', '0.4.28'), ('0.4.28', '0.4.29'), ('0.4.29', '0.4.30'), ('0.4.30', '0.4.31'), ('0.4.31', '0.4.32')):
             before, after = self.receipt(old)
             assert_receipt_migration(self, before, after, old, candidate, **profile)
             for paths in (YAML_FILES, DNS_FILES, CORE_FILES, AUTHORITY_FILES):
@@ -586,7 +587,7 @@ class PublishedDNSMigrationTests(unittest.TestCase):
 
     def test_yaml_profile_requires_its_exact_additional_reader(self):
         from published_upgrade_helpers import CORE_FILES, YAML_FILES
-        for version in (v for v in PUBLISHED_BASELINES if v not in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30')):
+        for version in (v for v in PUBLISHED_BASELINES if v not in ('0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31')):
             before, after = self.receipt(version)
             after['files'].update({path: '6'*64 for path in CORE_FILES | YAML_FILES})
             assert_receipt_migration(self, before, after, version, '0.4.23',
@@ -696,10 +697,11 @@ class PublishedDNSMigrationTests(unittest.TestCase):
                     self.assertEqual(self.snapshot(new,after=True),before)
                     self.assertEqual(self.snapshot(new,after=True,target='0.4.30'),before)
                     self.assertEqual(self.snapshot(new,after=True,target='0.4.31'),before)
+                    self.assertEqual(self.snapshot(new,after=True,target='0.4.32'),before)
                     with self.assertRaises(AssertionError):self.snapshot(new)
                     with self.assertRaises(AssertionError):self.snapshot(new,after=True,target='0.4.22')
             with self.assertRaises(AssertionError):self.snapshot(old,after=True)
-        for target in ('0.4.32','v0.4.23',None):
+        for target in ('0.4.33','v0.4.23',None):
             with self.assertRaises(AssertionError):snapshot_program('0.4.22',target)
         with self.assertRaises(AssertionError):snapshot_program('0.4.23','0.4.23')
 

@@ -360,11 +360,11 @@ def installed_core_read_capability(source, *, control=CONTROL, owner=0):
 
 
 def maintenance_long_duration(release_id):
-    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-'))
+    return release_id.startswith(('0.4.19-', '0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-', '0.4.32-'))
 
 
 def netlink_systemd_enabled(release_id):
-    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-'))
+    return os.getenv('VUI_NETLINK_SYSTEMD_TEST') == '1' and release_id.startswith(('0.4.20-', '0.4.21-', '0.4.22-', '0.4.23-', '0.4.24-', '0.4.25-', '0.4.26-', '0.4.27-', '0.4.28-', '0.4.29-', '0.4.30-', '0.4.31-', '0.4.32-'))
 
 
 def verified_upgrade_fixture_rows(actual, expected):
@@ -422,9 +422,10 @@ def doctor_case(candidate):
     upgrade = os.getenv('VUI_PUBLISHED_UPGRADE_SOURCE')
     if not old and not upgrade:
         return os.getenv('VUI_EXISTING_INSTALL_TEST') == '1'
-    return (candidate == '0.4.31' and old == '0.4.30' and bool(upgrade)
-            and os.getenv('VUI_RELEASE_COMMIT') == 'a1a32d9971f165efdf943459d025395027bd5856'
-            and not os.getenv('VUI_EXISTING_INSTALL_TEST'))
+    return (bool(upgrade) and not os.getenv('VUI_EXISTING_INSTALL_TEST')
+            and (candidate, old, os.getenv('VUI_RELEASE_COMMIT')) in (
+                ('0.4.31', '0.4.30', 'a1a32d9971f165efdf943459d025395027bd5856'),
+                ('0.4.32', '0.4.31', 'ab484fdf636a03e347a4264be1ae5ff45a9114d9')))
 
 
 def doctor_smoke(check, probe, candidate):
@@ -506,9 +507,9 @@ def installed_netlink_smoke(check, source, work, api, ca, cert, key, verified_ol
     assert os.getenv('VUI_SYSTEM_INSTALL_TEST') == '1'
     config = json.loads(Path('/etc/v-ui/service.json').read_bytes())
     if not netlink_systemd_enabled(config['release_id']):
-        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.31')
+        raise AssertionError('Installed netlink gate requires an opted-in supported candidate from 0.4.20 through 0.4.32')
     release = Path('/var/lib/v-ui/releases') / config['release_id']
-    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31'))
+    check.assertIn((source/'VERSION').read_text().strip(), ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31','0.4.32'))
     candidate_version = (source/'VERSION').read_text().strip()
     check.assertTrue(config['release_id'].startswith(candidate_version+'-'))
 
@@ -825,6 +826,8 @@ print(json.dumps({'pid':child.pid,'created':child.create_time(),'binary_sha256':
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed28 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.29-'):
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed29 panel-child TLS TCP URI/YAML passed')
+    elif config['release_id'].startswith('0.4.32-'):
+        print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed32 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.31-'):
         print('VUI_MAINTENANCE_SHARE_INSTALLED_ACCEPTANCE: installed31 panel-child TLS TCP URI/YAML passed')
     elif config['release_id'].startswith('0.4.30-'):

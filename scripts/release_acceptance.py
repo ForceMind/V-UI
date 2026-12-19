@@ -50,6 +50,7 @@ BASELINES = {
     '0.4.28': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd',
     '0.4.29': 'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e',
     '0.4.30': 'a1a32d9971f165efdf943459d025395027bd5856',
+    '0.4.31': 'ab484fdf636a03e347a4264be1ae5ff45a9114d9',
 }
 ROLES = frozenset({'build', 'fresh'} | {'upgrade-' + version for version in BASELINES})
 PRODUCER_SCOPE = 'producer-inspection'

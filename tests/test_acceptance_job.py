@@ -62,7 +62,11 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(current31[:-1], current30)
         self.assertEqual(current31[-1], {'version': '0.4.30',
             'source': 'a1a32d9971f165efdf943459d025395027bd5856', 'path': '.published-v0430', 'netlink': True})
-        for row in current31:
+        current32 = job.matrix_for_version('0.4.32')['include']
+        self.assertEqual(current32[:-1], current31)
+        self.assertEqual(current32[-1], {'version': '0.4.31',
+            'source': 'ab484fdf636a03e347a4264be1ae5ff45a9114d9', 'path': '.published-v0431', 'netlink': True})
+        for row in current32:
             self.assertEqual(row['source'], core.BASELINES[row['version']])
             self.assertIs(type(row['netlink']), bool)
         for value in ('0.4.21', '00.4.22', 'v0.4.22', '0.4.22-rc1', True):
@@ -281,6 +285,24 @@ class JobTests(unittest.TestCase):
                            data + start * 2 + end]
                 if data:
                     invalid.extend([start + end, start + end + data])
+                for body in invalid:
+                    with self.subTest(role=role, body=body), self.assertRaises(core.ReleaseAcceptanceError):
+                        job.validate_test_log(header + body.encode() + SUCCESS + footer, context)
+
+    def test_32_requires_latest_upgrade_and_doctor_evidence_in_order(self):
+        identity = {**self.identity, 'version': '0.4.32', 'release_id': '0.4.32-' + SHA[:12]}
+        for role in ('fresh', 'upgrade-0.4.31'):
+            context = job._log_context(identity, role, ACTIONS)
+            header = (job.HEADER + json.dumps(context) + '\n').encode()
+            footer = (job.FOOTER + '0\n').encode()
+            data = '' if role == 'fresh' else 'VUI_31_TO_32_UPGRADE_ACCEPTANCE: preservation verified\n'
+            for fixture in job.DOCTOR_FIXTURES:
+                start, end = fixture + '\n', job.DOCTOR_OK + '\n'
+                job.validate_test_log(header + (data + start + end).encode() + SUCCESS + footer, context)
+                invalid = [data + end, data + start, data + end + start]
+                if data:
+                    invalid.extend([start + end, start + end + data, data * 2 + start + end,
+                                    data.replace('31_TO_32', '30_TO_31') + start + end])
                 for body in invalid:
                     with self.subTest(role=role, body=body), self.assertRaises(core.ReleaseAcceptanceError):
                         job.validate_test_log(header + body.encode() + SUCCESS + footer, context)

@@ -52,6 +52,14 @@ class InstalledNetlinkFixtureTests(unittest.TestCase):
                 self.assertIs(doctor_case('0.4.31'), expected)
         with patch.dict(os.environ, upgrade, clear=True):
             self.assertFalse(doctor_case('0.4.30'))
+            self.assertFalse(doctor_case('0.4.32'))
+        latest = dict(upgrade, VUI_PUBLISHED_INSTALL_VERSION='0.4.31',
+                      VUI_RELEASE_COMMIT='ab484fdf636a03e347a4264be1ae5ff45a9114d9')
+        with patch.dict(os.environ, latest, clear=True):
+            self.assertTrue(doctor_case('0.4.32'))
+            self.assertFalse(doctor_case('0.4.31'))
+        with patch.dict(os.environ, dict(latest, VUI_RELEASE_COMMIT='f'*40), clear=True):
+            self.assertFalse(doctor_case('0.4.32'))
 
     def test_installed_gate_body_matches_the_known_release_opt_in_matrix(self):
         path=Path(__file__).resolve().parents[1]/'scripts/system_maintenance_smoke.py'
@@ -61,20 +69,20 @@ class InstalledNetlinkFixtureTests(unittest.TestCase):
             and isinstance(node.func,ast.Attribute)and node.func.attr=='assertIn'and len(node.args)==2
             and isinstance(node.args[1],ast.Tuple)]
         self.assertEqual(len(gates),1)
-        self.assertEqual(ast.literal_eval(gates[0]),('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31'))
+        self.assertEqual(ast.literal_eval(gates[0]),('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31','0.4.32'))
 
     def test_real_installed_gate_requires_both_explicit_flag_and_actual_020(self):
         from scripts import system_maintenance_smoke as smoke
         for flag in ('', '0', '1'):
-            for version in ('0.4.14', '0.4.18', '0.4.19', '0.4.20', '0.4.21', '0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31', '0.4.32'):
+            for version in ('0.4.14', '0.4.18', '0.4.19', '0.4.20', '0.4.21', '0.4.22', '0.4.23', '0.4.24', '0.4.25', '0.4.26', '0.4.27', '0.4.28', '0.4.29', '0.4.30', '0.4.31', '0.4.32', '0.4.33'):
                 with self.subTest(flag=flag,version=version),patch.dict(os.environ,{'VUI_NETLINK_SYSTEMD_TEST':flag}):
                     self.assertEqual(smoke.netlink_systemd_enabled(version+'-'+'a'*12),
-                                     flag=='1' and version in ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31'))
+                                     flag=='1' and version in ('0.4.20','0.4.21','0.4.22','0.4.23','0.4.24','0.4.25','0.4.26','0.4.27','0.4.28','0.4.29','0.4.30','0.4.31','0.4.32'))
 
     def test_019_and_020_keep_actual_180_day_cli_while_old_releases_keep_default(self):
         from scripts import system_maintenance_smoke as smoke
         for version,expected in (('0.4.14',False),('0.4.15',False),('0.4.16',False),
-                                 ('0.4.17',False),('0.4.18',False),('0.4.19',True),('0.4.20',True),('0.4.21',True),('0.4.22',True),('0.4.23',True),('0.4.24',True),('0.4.25',True),('0.4.26',True),('0.4.27',True),('0.4.28',True),('0.4.29',True),('0.4.30',True),('0.4.31',True),('0.4.32',False)):
+                                 ('0.4.17',False),('0.4.18',False),('0.4.19',True),('0.4.20',True),('0.4.21',True),('0.4.22',True),('0.4.23',True),('0.4.24',True),('0.4.25',True),('0.4.26',True),('0.4.27',True),('0.4.28',True),('0.4.29',True),('0.4.30',True),('0.4.31',True),('0.4.32',True),('0.4.33',False)):
             with self.subTest(version=version):
                 self.assertIs(smoke.maintenance_long_duration(version+'-'+'a'*12),expected)
 

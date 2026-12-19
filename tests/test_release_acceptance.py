@@ -506,10 +506,11 @@ class ReceiptTests(unittest.TestCase):
             '0.4.27': 'bdf5fbac4475424562c4733b1816093857f62f55',
             '0.4.28': '225388eb6a1279abdb59ea5eaae4b5a162d0e6dd',
             '0.4.29': 'eee144dbc01eac3b4d1e9424d81e8a463ee74b6e',
-            '0.4.30': 'a1a32d9971f165efdf943459d025395027bd5856'})
+            '0.4.30': 'a1a32d9971f165efdf943459d025395027bd5856',
+            '0.4.31': 'ab484fdf636a03e347a4264be1ae5ff45a9114d9'})
         for version, source in acceptance.BASELINES.items():
             role = 'upgrade-' + version
-            candidate = {'0.4.22':'0.4.23','0.4.23':'0.4.24','0.4.24':'0.4.25','0.4.25':'0.4.26','0.4.26':'0.4.27','0.4.27':'0.4.28','0.4.28':'0.4.29','0.4.29':'0.4.30','0.4.30':'0.4.31'}.get(version, VERSION)
+            candidate = {'0.4.22':'0.4.23','0.4.23':'0.4.24','0.4.24':'0.4.25','0.4.25':'0.4.26','0.4.26':'0.4.27','0.4.27':'0.4.28','0.4.28':'0.4.29','0.4.29':'0.4.30','0.4.30':'0.4.31','0.4.31':'0.4.32'}.get(version, VERSION)
             identity = {**self.identity, 'version': candidate, 'release_id': candidate + '-' + SHA[:12]}
             result = self.create(role=role, identity=identity)
             self.assertEqual((result['old_version'], result['old_source_sha']), (version, source))

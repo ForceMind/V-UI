@@ -784,7 +784,7 @@ class OneClickSystemTests(unittest.TestCase):
                 self.assertEqual(api('/api/auth/login',{'username':admin_username,'password':password})[0],200)
                 self.assertEqual(api('/api/auth/me')[0],200)
                 global_menu_check(self,{**os.environ,'PYTHONDONTWRITEBYTECODE':'1'},exercise_start_stop=True)
-                if published_upgrade.old_version in ('0.4.28', '0.4.29', '0.4.30'):
+                if published_upgrade.old_version in ('0.4.28', '0.4.29', '0.4.30', '0.4.31'):
                     wait_for_managed_https(lambda budget:api('/api/certificates', timeout=budget,
                                            readiness=True, use_cookie=False),
                                            readiness_diagnostics, private_values=private_values)
