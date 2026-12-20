@@ -2,6 +2,12 @@
 
 ## 当前稳定版
 
+[v0.4.32](https://github.com/ForceMind/V-UI/releases/tag/v0.4.32) 已公开，正式应用源为 a38b410370ab994398dfbf5d28f1ac7dda29211a，Release ID 为 489922713。产品冻结于 [c84bf1f](https://github.com/ForceMind/V-UI/commit/c84bf1f74021e87fb8a93c9d5544e49d95faac94)。主线九组 Actions、四目标同源制品和首轮安装矩阵 19/19 通过，覆盖新装和 17 个公开旧版保数据升级。短入口、跨平台构建和真实转发检查均在第二轮通过。浏览器未验证。[制品校验与草稿上传](https://github.com/ForceMind/V-UI/actions/runs/50614325498) · [主线安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50611033967/attempts/1)
+
+已匿名核对标签、latest、19 项附件摘要及 14 项非 ZIP 附件字节。短入口固定校验公开安装器 SHA-256 **c9d6f2bcfe1fbce01cf3adfcb7dc8792399a42e95e37f67c02c6b4912bf6e8d0** 与完整 SHA256SUMS 文件 SHA-256 **6a58aa18c2bab53754d7e446afab6822b89084b21f4cd9f70cb4b1475d8dd40f**。应用来源与短入口来源分别核对。
+
+## v0.4.31 发行记录（历史）
+
 [v0.4.31](https://github.com/ForceMind/V-UI/releases/tag/v0.4.31) 已公开，正式应用源为 ab484fdf636a03e347a4264be1ae5ff45a9114d9，Release ID 为 488243284。九组主线 Actions、四目标同源制品及首轮安装矩阵 18/18 通过，含隔离新装和 16 个公开旧版保数据升级。已匿名核验标签、latest、19 项附件摘要与 14 项非 ZIP 附件字节。浏览器未验证。工作流生成草稿后，复核提交和附件摘要，再通过 GitHub API 公开该草稿并设为 latest。 [制品校验与草稿上传](https://github.com/ForceMind/V-UI/actions/runs/50349610953) · [主线安装矩阵](https://github.com/ForceMind/V-UI/actions/runs/50342326663/attempts/1)
 
 短入口固定校验公开安装器 SHA-256 **27c1cc309ae5a7a1e27836ade909f3d3de7f776c583aa0dc28ac27529a24273b** 与完整 SHA256SUMS 文件 SHA-256 **4c4e86ab613ad1454cae805ef16fbe35f715b5d601d4a14a956101eb1c6a6026**。应用来源与短入口来源分别核对。
@@ -120,10 +126,10 @@ P1提供一次构建、独立角色消费及attempt绑定，已在main `3606cad`
 
 只有这些检查成功后，才通过独立PR更新`setup.sh`的版本、真实`install.sh`字节SHA-256、完整`SHA256SUMS`字节SHA-256，以及`short-install.yml`的冻结公开产品源和直接合同。清单整文件摘要不等于某个ZIP或清单中一行的摘要。
 
-入口候选/dev/main须独立验收；PR和dev使用准确提交URL，main合并后另验实际可变的`main/setup.sh` URL。应用源与入口源分别记录，不因入口或文档推进而重建已公开套件。以下示例使用短入口锁定的 v0.4.31。摘要占位符使用上方已核验的整份 `SHA256SUMS` 文件摘要。
+入口候选/dev/main须独立验收；PR和dev使用准确提交URL，main合并后另验实际可变的`main/setup.sh` URL。应用源与入口源分别记录，不因入口或文档推进而重建已公开套件。以下示例使用短入口锁定的 v0.4.32。摘要占位符使用上方已核验的整份 `SHA256SUMS` 文件摘要。
 
 ```sh
-bash install.sh --version v0.4.31 --with-global-cli \
+bash install.sh --version v0.4.32 --with-global-cli \
   --kit-sha256 '<独立核验的SHA256SUMS整文件SHA-256>' --interactive
 ```
 
